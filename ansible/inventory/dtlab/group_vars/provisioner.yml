@@ -1,0 +1,22 @@
+# inventory/group_vars/provisioner.yml
+---
+
+provisioner_os_packages:
+  - python3-pip
+  - python3-requests
+  - python3-lxml
+  - ipmitool
+  
+runtime_packages:
+  - java-1.8.0-openjdk
+  - java-1.8.0-openjdk-devel
+
+pip_packages:
+  - redfish
+  - sushy
+  - omsdk
+  - openapi-schema-validator
+  - "docker<6.0.0,>=5.0.0"   # Using old Docker SDK for Python (used by community.docker 3.4.11)
+
+# runtime vars
+java8_home: /usr/lib/jvm/java-1.8.0-openjdk

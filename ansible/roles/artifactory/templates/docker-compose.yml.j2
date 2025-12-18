@@ -1,0 +1,15 @@
+services:
+  artifactory:
+    image: {{ artifactory_image_repo }}:{{ artifactory_image_tag }}
+    container_name: artifactory
+    restart: unless-stopped
+
+    ports:
+      - "{{ artifactory_ports.ui }}:8081"
+      - "{{ artifactory_ports.repo }}:8082"
+
+    volumes:
+      - "{{ artifactory_data_dir }}:/var/opt/jfrog/artifactory"
+
+    environment:
+      JFROG_HOME: /var/opt/jfrog/artifactory

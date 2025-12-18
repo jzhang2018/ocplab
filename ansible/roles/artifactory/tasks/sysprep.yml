@@ -1,0 +1,60 @@
+# roles/artifactory/tasks/sysprep.yml
+---
+
+- name: Create JFrog directories with permissions
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ artifactory_uid }}"
+    group: "{{ artifactory_gid }}"
+    mode: "{{ artifactory_dir_mode }}"
+  loop:
+    - "{{ artifactory_home_dir }}"
+    - "{{ artifactory_data_dir }}"
+ 
+- name: Set JFROG_HOME environment variable
+  ansible.builtin.copy:
+    dest: /etc/profile.d/jfrog.sh
+    mode: '0644'
+    content: |
+      # JFrog environment
+      export JFROG_HOME="{{ artifactory_home_dir }}"
+
+- name: Configure SELinux for Artifactory
+  ansible.posix.selinux:
+    policy: targeted
+    state: "{{ artifactory_selinux_mode }}"
+
+- name: Verify SELinux mode
+  ansible.builtin.command: getenforce
+  register: selinux_status
+  changed_when: false
+
+- name: Show SELinux mode
+  ansible.builtin.debug:
+    msg: "SELinux mode for Artifactory host: {{ selinux_status.stdout }}"
+
+- name: Firewall | Ensure firewalld is running
+  ansible.builtin.service:
+    name: firewalld
+    state: started
+    enabled: true
+
+- name: Firewall | Open Artifactory ports
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    permanent: true
+    state: enabled
+    immediate: true
+  loop:
+    - "{{ artifactory_ports.ui }}"
+    - "{{ artifactory_ports.repo }}"
+
+- name: Firewall | List open ports
+  ansible.builtin.command: firewall-cmd --list-ports
+  register: firewall_ports
+  changed_when: false
+
+- name: Firewall | Show open ports
+  ansible.builtin.debug:
+    msg: "{{ firewall_ports.stdout }}"

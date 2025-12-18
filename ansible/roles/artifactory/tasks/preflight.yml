@@ -1,0 +1,60 @@
+# roles/artifactory/tasks/preflight.yml
+---
+
+# Preflight verification -> fail fast
+- name: Preflight | Verify Docker is installed
+  ansible.builtin.command: docker --version
+  register: docker_version
+  changed_when: false
+
+- name: Preflight | Verify Docker is running
+  ansible.builtin.service:
+    name: docker
+    state: started
+  changed_when: false
+
+- name: Preflight | Verify Docker is NOT running in rootless mode
+  ansible.builtin.command: docker info --format '{{ "{{.SecurityOptions}}" }}'
+  register: docker_security
+  changed_when: false
+
+- name: Preflight | Fail if Docker is rootless
+  ansible.builtin.fail:
+    msg: >
+      Docker is running in rootless mode.
+      Artifactory requires rootful Docker for stable networking and SELinux behavior.
+  when: "'rootless' in docker_security.stdout"
+
+- name: Preflight | Verify overlayfs support
+  ansible.builtin.command: grep overlay /proc/filesystems
+  register: overlayfs
+  changed_when: false
+  failed_when: overlayfs.stdout == ""
+
+- name: Preflight | Verify Artifactory ports are free
+  ansible.builtin.shell: ss -lnt | grep -E ':(9081|9082)\s'
+  register: port_check
+  changed_when: false
+  failed_when: port_check.stdout != ""
+
+- name: Preflight | Verify firewalld is available
+  ansible.builtin.service:
+    name: firewalld
+    state: started
+  changed_when: false
+
+- name: Preflight | Verify Artifactory image tag exists (short info)
+  ansible.builtin.shell: >
+    skopeo inspect --tls-verify=false docker://{{ artifactory_image_repo }}:{{ artifactory_image_tag }}
+    | jq '{Image: "{{ artifactory_image_repo }}:{{ artifactory_image_tag }}", Digest: .Digest, Created: .Created, Arch: .Architecture, OS: .Os}'
+  register: skopeo_short
+  changed_when: false
+  failed_when: skopeo_short.rc != 0
+
+- name: Preflight | Show short info
+  ansible.builtin.debug:
+    var: skopeo_short.stdout
+
+
+
+

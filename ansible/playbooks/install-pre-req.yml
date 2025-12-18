@@ -1,0 +1,140 @@
+# playbooks/install-pre-req.yml
+
+---
+- name: Install dependencies on provisioner
+  hosts: provisioner
+  become: true
+
+  tasks:
+    - name: Install common OS packages
+      ansible.builtin.package:
+        name: "{{ common_os_packages }}"
+        state: present
+
+    - name: Install provisioner OS packages
+      ansible.builtin.package:
+        name: "{{ provisioner_os_packages }}"
+        state: present
+
+    - name: Install runtime packages
+      ansible.builtin.package:
+        name: "{{ runtime_packages }}"
+        state: present
+
+    # - name: Install pip packages
+    #   ansible.builtin.pip:
+    #     name: "{{ pip_packages }}"
+    #     state: present
+    #     executable: pip3
+    #     extra_args: "--ignore-installed"  # avoid conflict with dnf, yum installated packages
+
+    - name: Install pip packages into python venv
+      ansible.builtin.pip:
+        name: "{{ pip_packages }}"
+        state: present
+        executable: "{{ ansible_python_interpreter | default(omit) }}"
+
+    # --- Docker Engine + Compose v2 on RHEL 9 ---
+    - name: Remove potentially conflicting packages (safe if absent)
+      ansible.builtin.dnf:
+        name:
+          - docker
+          - docker-client
+          - docker-client-latest
+          - docker-common
+          - docker-latest
+          - docker-latest-logrotate
+          - docker-logrotate
+          - docker-engine
+          - runc
+          - podman
+        state: absent
+      ignore_errors: true
+
+    - name: Install dnf plugin tools
+      ansible.builtin.dnf:
+        name: dnf-plugins-core
+        state: present
+
+    - name: Add Docker CE repository (RHEL)
+      ansible.builtin.command:
+        cmd: dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+      args:
+        creates: /etc/yum.repos.d/docker-ce.repo
+
+    - name: Install Docker Engine, CLI, Buildx, and Compose v2 plugin
+      ansible.builtin.dnf:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+
+    - name: Create /etc/docker directory
+      ansible.builtin.file:
+        path: /etc/docker
+        state: directory
+        mode: '0755'
+
+    # RHEL/systemd cgroups
+    - name: Configure Docker daemon.json
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        mode: '0644'
+        content: |
+          {
+            "exec-opts": ["native.cgroupdriver=systemd"],
+            "log-driver": "json-file",
+            "log-opts": { "max-size": "100m" },
+            "storage-driver": "overlay2"
+          }
+      notify: Restart docker
+
+    - name: Enable and start Docker service
+      ansible.builtin.systemd:
+        name: docker
+        enabled: yes
+        state: started
+
+    # allow the current user to run docker without sudo
+    - name: Ensure docker group exists
+      ansible.builtin.group:
+        name: docker
+        state: present
+
+    - name: Add {{ ansible_user }} to docker group
+      ansible.builtin.user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: yes
+
+    # Sanity checks
+    - name: Check Docker Engine is responsive
+      ansible.builtin.command: docker info
+      register: docker_info
+      changed_when: false
+
+    - name: Check docker compose v2 plugin
+      ansible.builtin.command: docker compose version
+      register: compose_version
+      changed_when: false
+
+    # SELinux base packages
+    - name: Install SELinux base packages
+      ansible.builtin.package:
+        name:
+          - selinux-policy
+          - selinux-policy-targeted
+          - policycoreutils
+          - policycoreutils-python-utils
+        state: present
+
+  # Handler to restart docker if daemon.json changed
+  handlers:
+    - name: Restart docker
+      ansible.builtin.systemd:
+        name: docker
+        state: restarted
+  

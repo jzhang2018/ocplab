@@ -1,0 +1,24 @@
+---
+
+- name: Pull Artifactory Docker image
+  community.docker.docker_image:
+    name: "{{ artifactory_image_repo }}"
+    tag: "{{ artifactory_image_tag }}"
+    source: pull
+  become: true
+
+- name: Verify Artifactory image was pulled
+  community.docker.docker_image_info:
+    name: "{{ artifactory_image_repo }}:{{ artifactory_image_tag }}"
+  become: true
+  register: artifactory_info
+  failed_when: artifactory_info.images | length == 0
+
+- name: Show Artifactory image info
+  ansible.builtin.debug:
+    msg: |
+      Artifactory image pulled successfully:
+      Name: {{ artifactory_info.images[0].RepoTags[0] }}
+      ID: {{ artifactory_info.images[0].Id }}
+      Created: {{ artifactory_info.images[0].Created }}
+      Size: {{ artifactory_info.images[0].Size | human_readable }}

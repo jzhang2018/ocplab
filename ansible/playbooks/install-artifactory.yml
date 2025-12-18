@@ -1,0 +1,10 @@
+# playbooks/install-artifactory.yml
+---
+
+- name: Install JFrog Artifactory OSS
+  hosts: provisioner
+  become: true
+  gather_facts: true
+
+  roles:
+    - roles/artifactory

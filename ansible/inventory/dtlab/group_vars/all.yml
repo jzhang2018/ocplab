@@ -1,0 +1,8 @@
+# inventory/group_vars/all.yml
+
+common_os_packages:
+  - wget
+  - curl
+  - jq
+  - git
+  - skopeo

@@ -1,3 +1,4 @@
+# roles/artifactory/tasks/reset-regi.yml
 ---
 
 - name: Read existing daemon.json if present

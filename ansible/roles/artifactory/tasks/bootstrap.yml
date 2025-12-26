@@ -1,0 +1,40 @@
+# roles/artifactory/tasks/boottrap.yml
+
+---
+
+- name: Render Artifactory docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ artifactory_home_dir }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  
+# Database configuration (embedded Derby)
+- name: Render Artifactory system.yml
+  ansible.builtin.template:
+    src: system.yml.j2
+    dest: "{{ artifactory_sys_dir }}/system.yml"
+    owner: 1030
+    group: 1030
+    mode: '0640'
+  become: true
+
+- name: Start Artifactory via Docker Compose
+  ansible.builtin.command:
+    cmd: docker compose up -d
+    chdir: "{{ artifactory_home_dir }}"
+  become: true
+  register: compose_up
+  changed_when: "'Creating' in compose_up.stdout or 'Starting' in compose_up.stdout"
+
+- name: Wait for Artifactory to become reachable
+  ansible.builtin.uri:
+    url: "http://localhost:{{ artifactory_ports.ui }}"
+    status_code: [200, 302]
+    timeout: 5
+  register: artifactory_health
+  retries: 30
+  delay: 10
+  until: artifactory_health.status in [200, 302]

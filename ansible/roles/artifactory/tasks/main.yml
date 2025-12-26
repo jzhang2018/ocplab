@@ -12,3 +12,6 @@
 
 - name: Pull artifactory image
   ansible.builtin.include_tasks: pull-image.yml
+
+- name: Bootstrap Artifactory via Docker Compose
+  ansible.builtin.include_tasks: bootstrap.yml

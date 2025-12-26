@@ -1,3 +1,4 @@
+# roles/artifactory/tasks/pull-image.yml
 ---
 
 - name: Pull Artifactory Docker image

@@ -4,7 +4,7 @@
 ansible-galaxy collection install -r requirements.yml --ignore-certs
 
 # install pre-requisites under ansible directory
-ansible-playbook -i inventory/dtlab/hosts.yml playbooks/install-pre-req.yml
+ansible-playbook -i inventory/dtlab/hosts.yml playbooks/install_prereq.yml
 
 # install artifactory under ansible directory
 ansible-playbook -i inventory/dtlab/hosts.yml playbooks/install-artifactory.yml

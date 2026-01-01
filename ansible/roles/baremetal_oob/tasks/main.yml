@@ -1,0 +1,16 @@
+#SPDX-License-Identifier: MIT-0
+---
+# tasks file for baremetal_oob
+
+# Entry point for the role
+- name: Connectivity checks (Redfish/iDRAC)
+  ansible.builtin.import_tasks: connectivity.yml
+
+- name: Identify the physical system
+  ansible.builtin.import_tasks: identity.yml
+
+- name: Check server CPU info
+  ansible.builtin.import_tasks: cpu.yml
+
+- name: Check server memory info
+  ansible.builtin.import_tasks: memory.yml

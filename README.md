@@ -8,3 +8,6 @@ ansible-playbook -i inventory/dtlab/hosts.yml playbooks/install-pre-req.yml
 
 # install artifactory under ansible directory
 ansible-playbook -i inventory/dtlab/hosts.yml playbooks/install-artifactory.yml
+
+# Bare-Metal Out of Band tests
+ansible-playbook -i inventory/dtlab/hosts.yml playbooks/baremetal_oob.yml --vault-id dtlab@~/.vp

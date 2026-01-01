@@ -1,0 +1,193 @@
+---
+# Report-oriented Memory (RAM) requirement check
+# Inventory required per host: min_mem_gb
+#
+# Result contract:
+#   baremetal_oob_result.requirements.memory.status = PASS|FAIL|SKIP
+#   baremetal_oob_result.requirements.memory.reason = string
+#   baremetal_oob_result.requirements.memory.min_mem_gb = int (expected)
+#   baremetal_oob_result.requirements.memory.actual_mem_gb = float|int (observed)
+#   baremetal_oob_result.requirements.memory.dimms = int
+#   baremetal_oob_result.requirements.memory.health = list[str]
+
+- name: Initialize requirements.memory section in baremetal_oob_result (per host)
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | default({})
+        | combine({'requirements': {'memory': {}}}, recursive=True)
+      }}
+
+- name: Mark Memory SKIP if connectivity/auth failed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'memory': {
+              'status': 'SKIP',
+              'reason': 'Skipped because connectivity/auth failed'
+            }
+          }
+        }, recursive=True)
+      }}
+  when: not (baremetal_oob_can_query_redfish | default(false) | bool)
+
+- name: Mark Memory FAIL if inventory min_mem_gb is missing
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'memory': {
+              'status': 'FAIL',
+              'reason': 'Missing required inventory var: min_mem_gb'
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_mem_gb is not defined
+
+- name: Get Memory collection
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/System.Embedded.1/Memory"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: memory_collection
+  failed_when: false
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_mem_gb is defined
+
+- name: Mark Memory FAIL if Memory collection cannot be read
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'memory': {
+              'status': 'FAIL',
+              'reason': 'Failed to read /Memory collection (HTTP ' ~ (memory_collection.status | default('n/a') | string) ~ ')',
+              'min_mem_gb': (min_mem_gb | int)
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_mem_gb is defined
+    - (memory_collection.status | default(0)) != 200
+
+- name: Get each memory module (DIMM) member
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}{{ item['@odata.id'] }}"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  loop: "{{ memory_collection.json.Members | default([]) }}"
+  loop_control:
+    label: "{{ item['@odata.id'] | default('dimm') }}"
+  register: memory_members
+  failed_when: false
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_mem_gb is defined
+    - (memory_collection.status | default(0)) == 200
+
+- name: Compute total memory from DIMMs (CapacityMiB)
+  ansible.builtin.set_fact:
+    baremetal_oob_memory:
+      dimms: "{{ (memory_members.results | default([]) | length) | int }}"
+      total_mib: >-
+        {{
+          (
+            memory_members.results
+            | map(attribute='json.CapacityMiB')
+            | select('defined')
+            | map('int')
+            | list
+            | sum
+          ) | default(0)
+        }}
+      health: >-
+        {{
+          memory_members.results
+          | map(attribute='json.Status.Health')
+          | select('defined')
+          | list
+          | unique
+        }}
+  when: memory_members is defined
+
+- name: Convert memory to GiB and GB (for reporting)
+  ansible.builtin.set_fact:
+    baremetal_oob_memory_gib: "{{ (baremetal_oob_memory.total_mib | float) / 1024.0 }}"
+    baremetal_oob_memory_gb: "{{ ((baremetal_oob_memory.total_mib | float) / 1024.0) * 1.073741824 }}"
+  when: baremetal_oob_memory is defined
+
+- name: Set Memory PASS/FAIL based on minimum requirement
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'memory': (
+              {
+                'status': 'PASS',
+                'reason': 'Memory meets minimum requirement',
+                'min_mem_gb': (min_mem_gb | int),
+                'actual_mem_gib': ((baremetal_oob_memory_gib | default(0)) | float) | round(1),
+                'actual_mem_gb': ((baremetal_oob_memory_gb | default(0)) | float) | round(1),
+                'dimms': (baremetal_oob_memory.dimms | int),
+                'health': (baremetal_oob_memory.health | default([]))
+              }
+              if (baremetal_oob_memory_gb | float) >= (min_mem_gb | float)
+              else
+              {
+                'status': 'FAIL',
+                'reason': 'Insufficient memory',
+                'min_mem_gb': (min_mem_gb | int),
+                'actual_mem_gib': ((baremetal_oob_memory_gib | default(0)) | float) | round(1),
+                'actual_mem_gb': ((baremetal_oob_memory_gb | default(0)) | float) | round(1),
+                'dimms': (baremetal_oob_memory.dimms | int),
+                'health': (baremetal_oob_memory.health | default([]))
+              }
+            )
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_mem_gb is defined
+    - baremetal_oob_memory is defined
+    - baremetal_oob_memory_gb is defined
+
+- name: Display Memory requirement summary (report)
+  ansible.builtin.debug:
+    msg:
+      - "Memory requirement check:"
+      - "  Inventory host : {{ inventory_hostname }}"
+      - "  Status         : {{ baremetal_oob_result.requirements.memory.status | default('UNKNOWN') }}"
+      - "  Reason         : {{ baremetal_oob_result.requirements.memory.reason | default('') }}"
+      - "  Min mem (GB)   : {{ baremetal_oob_result.requirements.memory.min_mem_gb | default('n/a') }}"
+      - "  Actual mem GiB : {{ baremetal_oob_result.requirements.memory.actual_mem_gib | default('n/a') }}"
+      - "  Actual mem GB  : {{ baremetal_oob_result.requirements.memory.actual_mem_gb | default('n/a') }}"
+      - "  DIMMs          : {{ baremetal_oob_result.requirements.memory.dimms | default('n/a') }}"
+      - "  Health         : {{ (baremetal_oob_result.requirements.memory.health | default([])) | join(', ') }}"

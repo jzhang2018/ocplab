@@ -1,0 +1,10 @@
+---
+# Baremetal credential resolution
+#
+# Secrets are stored in vault.yml as per-host mappings,
+# keyed by inventory_hostname.
+#
+# Required vault variables:
+#   idrac_passwords: dict[inventory_hostname] -> password
+
+idrac_password: "{{ idrac_passwords[inventory_hostname] }}"

@@ -1,0 +1,112 @@
+---
+# Report-oriented connectivity/auth check for iDRAC Redfish
+# Result contract:
+#   baremetal_oob_result.connectivity.status = PASS|FAIL
+#   baremetal_oob_result.connectivity.reason = string
+#   baremetal_oob_can_query_redfish = true|false
+#
+# Later task files should use:
+#   when: baremetal_oob_can_query_redfish | bool
+
+- name: Initialize baremetal_oob_result structure (per host)
+  ansible.builtin.set_fact:
+    baremetal_oob_result: "{{ baremetal_oob_result | default({}) | combine({'connectivity': {}}, recursive=True) }}"
+
+- name: Validate required iDRAC variables exist (report only)
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'connectivity': {
+            'status': 'FAIL',
+            'reason': 'Missing required vars: idrac_ip/idrac_user/idrac_password'
+          }
+        }, recursive=True)
+      }}
+    baremetal_oob_can_query_redfish: false
+  when: idrac_ip is not defined or idrac_user is not defined or idrac_password is not defined
+
+- name: Check iDRAC TCP/443 reachability
+  ansible.builtin.wait_for:
+    host: "{{ idrac_ip }}"
+    port: 443
+    timeout: 5
+    state: started
+  delegate_to: localhost
+  register: idrac_tcp443
+  failed_when: false
+  when: baremetal_oob_can_query_redfish is not defined  # only run if vars were present
+
+- name: Mark connectivity FAIL if TCP/443 is not reachable
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'connectivity': {
+            'status': 'FAIL',
+            'reason': 'TCP/443 not reachable to iDRAC (' ~ (idrac_ip | default('unknown')) ~ ')'
+          }
+        }, recursive=True)
+      }}
+    baremetal_oob_can_query_redfish: false
+  when:
+    - baremetal_oob_can_query_redfish is not defined
+    - idrac_tcp443 is defined
+    - idrac_tcp443 is failed
+
+- name: Validate Redfish auth using Managers endpoint (protected)
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Managers/iDRAC.Embedded.1"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: idrac_auth
+  failed_when: false
+  when:
+    - baremetal_oob_can_query_redfish is not defined
+    - idrac_tcp443 is defined
+    - idrac_tcp443 is not failed
+
+- name: Set connectivity PASS/FAIL based on auth result
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'connectivity': (
+            {
+              'status': 'PASS',
+              'reason': 'Redfish reachable and credentials valid',
+              'idrac_fw': (idrac_auth.json.FirmwareVersion | default('unknown'))
+            }
+            if (idrac_auth.status | default(0)) == 200 else
+            {
+              'status': 'FAIL',
+              'reason': (
+                'Redfish auth failed (HTTP ' ~ (idrac_auth.status | string) ~ ')'
+                ~ (': ' ~ (idrac_auth.json.error.message | default('')) if (idrac_auth.json is defined) else '')
+              )
+            }
+          )
+        }, recursive=True)
+      }}
+    baremetal_oob_can_query_redfish: "{{ (idrac_auth.status | default(0)) == 200 }}"
+  when:
+    - baremetal_oob_can_query_redfish is not defined
+    - idrac_auth is defined
+
+- name: Display connectivity summary (report)
+  ansible.builtin.debug:
+    msg:
+      - "Connectivity check:"
+      - "  Inventory host : {{ inventory_hostname }}"
+      - "  iDRAC IP       : {{ idrac_ip | default('undefined') }}"
+      - "  Status         : {{ baremetal_oob_result.connectivity.status | default('UNKNOWN') }}"
+      - "  Reason         : {{ baremetal_oob_result.connectivity.reason | default('') }}"
+      - "  Can query RF   : {{ baremetal_oob_can_query_redfish | default(false) }}"

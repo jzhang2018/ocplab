@@ -1,7 +1,7 @@
 # roles/artifactory/tasks/sysprep.yml
 ---
 
-- name: Create JFrog directories with permissions
+- name: Create Artifactory directories with permissions
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -10,7 +10,8 @@
     mode: "{{ artifactory_dir_mode }}"
   loop:
     - "{{ artifactory_home_dir }}"
-    - "{{ artifactory_data_dir }}"
+    - "{{ artifactory_data_dir }}/data/derby"
+    - "{{ artifactory_sys_dir }}"
  
 - name: Set JFROG_HOME environment variable
   ansible.builtin.copy:

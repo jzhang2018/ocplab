@@ -1,0 +1,113 @@
+---
+- name: Initialize identity section in baremetal_oob_result (per host)
+  ansible.builtin.set_fact:
+    baremetal_oob_result: "{{ baremetal_oob_result | default({}) | combine({'identity': {}}, recursive=True) }}"
+
+- name: Mark identity SKIP if connectivity/auth failed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'identity': {
+            'status': 'SKIP',
+            'reason': 'Skipped because connectivity/auth failed'
+          }
+        }, recursive=True)
+      }}
+  when: not (baremetal_oob_can_query_redfish | default(false) | bool)
+
+- name: Mark identity FAIL if inventory service_tag is missing
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'identity': {
+            'status': 'FAIL',
+            'reason': 'Missing required inventory var: service_tag'
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - service_tag is not defined
+
+- name: Fetch system identity from Redfish Systems endpoint
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/System.Embedded.1"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: system_identity
+  failed_when: false
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - service_tag is defined
+
+- name: Record bare-metal system identity facts (best effort)
+  ansible.builtin.set_fact:
+    baremetal_oob_identity:
+      service_tag: "{{ system_identity.json.SerialNumber | default('unknown') }}"
+      model: "{{ system_identity.json.Model | default('unknown') }}"
+      manufacturer: "{{ system_identity.json.Manufacturer | default('unknown') }}"
+      uuid: "{{ system_identity.json.UUID | default('unknown') }}"
+      power_state: "{{ system_identity.json.PowerState | default('unknown') }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - service_tag is defined
+    - (system_identity.status | default(0)) == 200
+
+- name: Set identity PASS/FAIL based on Service Tag match
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'identity': (
+            {
+              'status': 'PASS',
+              'reason': 'Service Tag matches inventory',
+              'service_tag': (service_tag | string),
+              'observed_service_tag': (baremetal_oob_identity.service_tag | default('unknown')),
+              'model': (baremetal_oob_identity.model | default('unknown')),
+              'manufacturer': (baremetal_oob_identity.manufacturer | default('unknown')),
+              'power_state': (baremetal_oob_identity.power_state | default('unknown'))
+            }
+            if ((system_identity.status | default(0)) == 200
+                and (baremetal_oob_identity.service_tag | default('unknown')) == (service_tag | string))
+            else
+            {
+              'status': 'FAIL',
+              'reason': (
+                'Identity mismatch or unreadable identity. '
+                ~ 'Inventory service_tag=' ~ (service_tag | string)
+                ~ ', Observed service_tag=' ~ (baremetal_oob_identity.service_tag | default('unknown') | string)
+                ~ ', HTTP=' ~ (system_identity.status | default('n/a') | string)
+              ),
+              'service_tag': (service_tag | string),
+              'observed_service_tag': (baremetal_oob_identity.service_tag | default('unknown'))
+            }
+          )
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - service_tag is defined
+
+- name: Display identity summary (report)
+  ansible.builtin.debug:
+    msg:
+      - "Identity check:"
+      - "  Inventory host : {{ inventory_hostname }}"
+      - "  iDRAC IP       : {{ idrac_ip | default('undefined') }}"
+      - "  Status         : {{ baremetal_oob_result.identity.status | default('UNKNOWN') }}"
+      - "  Reason         : {{ baremetal_oob_result.identity.reason | default('') }}"
+      - "  Inventory ST   : {{ service_tag | default('undefined') }}"
+      - "  Observed ST    : {{ (baremetal_oob_identity.service_tag | default('n/a')) if (baremetal_oob_identity is defined) else 'n/a' }}"
+      - "  Model          : {{ (baremetal_oob_identity.model | default('n/a')) if (baremetal_oob_identity is defined) else 'n/a' }}"
+      - "  Power State    : {{ (baremetal_oob_identity.power_state | default('n/a')) if (baremetal_oob_identity is defined) else 'n/a' }}"

@@ -1,0 +1,10 @@
+# playbooks/baremetal_oob.yml
+---
+
+- name: Baremetal Out-of-Band Tests
+  hosts: baremetal
+  become: false
+  gather_facts: false
+
+  roles:
+    - roles/baremetal_oob

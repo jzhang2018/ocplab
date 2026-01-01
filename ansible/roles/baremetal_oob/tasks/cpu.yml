@@ -1,0 +1,194 @@
+---
+# Report-oriented CPU requirement check (physical cores)
+# Inventory required per host: min_cpu_cores
+#
+# Result contract:
+#   baremetal_oob_result.requirements.cpu.status = PASS|FAIL|SKIP
+#   baremetal_oob_result.requirements.cpu.reason = string
+#   baremetal_oob_result.requirements.cpu.min_cpu_cores = int (expected)
+#   baremetal_oob_result.requirements.cpu.actual_cpu_cores = int (observed)
+#   baremetal_oob_result.requirements.cpu.sockets = int
+#   baremetal_oob_result.requirements.cpu.models = list[str]
+
+- name: Initialize requirements.cpu section in baremetal_oob_result (per host)
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | default({})
+        | combine({'requirements': {'cpu': {}}}, recursive=True)
+      }}
+
+- name: Mark CPU SKIP if connectivity/auth failed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'cpu': {
+              'status': 'SKIP',
+              'reason': 'Skipped because connectivity/auth failed'
+            }
+          }
+        }, recursive=True)
+      }}
+  when: not (baremetal_oob_can_query_redfish | default(false) | bool)
+
+- name: Mark CPU FAIL if inventory min_cpu_cores is missing
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'cpu': {
+              'status': 'FAIL',
+              'reason': 'Missing required inventory var: min_cpu_cores'
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_cpu_cores is not defined
+
+- name: Get Processors collection
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/System.Embedded.1/Processors"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: processors_collection
+  failed_when: false
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_cpu_cores is defined
+
+- name: Mark CPU FAIL if Processors collection cannot be read
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'cpu': {
+              'status': 'FAIL',
+              'reason': 'Failed to read /Processors collection (HTTP ' ~ (processors_collection.status | default('n/a') | string) ~ ')',
+              'min_cpu_cores': (min_cpu_cores | int)
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_cpu_cores is defined
+    - (processors_collection.status | default(0)) != 200
+
+- name: Get each processor member
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}{{ item['@odata.id'] }}"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  loop: "{{ processors_collection.json.Members | default([]) }}"
+  loop_control:
+    label: "{{ item['@odata.id'] | default('processor') }}"
+  register: processor_members
+  failed_when: false
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_cpu_cores is defined
+    - (processors_collection.status | default(0)) == 200
+
+- name: Compute CPU totals (physical cores) and models
+  ansible.builtin.set_fact:
+    baremetal_oob_cpu:
+      sockets: "{{ (processor_members.results | default([]) | length) | int }}"
+      actual_cpu_cores: >-
+        {{
+          (
+            processor_members.results
+            | map(attribute='json.TotalCores')
+            | select('defined')
+            | map('int')
+            | list
+            | sum
+          ) | default(0)
+        }}
+      models: >-
+        {{
+          processor_members.results
+          | map(attribute='json.Model')
+          | select('defined')
+          | list
+          | unique
+        }}
+      health: >-
+        {{
+          processor_members.results
+          | map(attribute='json.Status.Health')
+          | select('defined')
+          | list
+          | unique
+        }}
+  when:
+    - processor_members is defined
+
+- name: Set CPU PASS/FAIL based on core requirement
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'cpu': (
+              {
+                'status': 'PASS',
+                'reason': 'CPU cores meet minimum requirement',
+                'min_cpu_cores': (min_cpu_cores | int),
+                'actual_cpu_cores': (baremetal_oob_cpu.actual_cpu_cores | int),
+                'sockets': (baremetal_oob_cpu.sockets | int),
+                'models': (baremetal_oob_cpu.models | default([])),
+                'health': (baremetal_oob_cpu.health | default([]))
+              }
+              if (baremetal_oob_cpu.actual_cpu_cores | int) >= (min_cpu_cores | int)
+              else
+              {
+                'status': 'FAIL',
+                'reason': 'Insufficient CPU cores',
+                'min_cpu_cores': (min_cpu_cores | int),
+                'actual_cpu_cores': (baremetal_oob_cpu.actual_cpu_cores | int),
+                'sockets': (baremetal_oob_cpu.sockets | int),
+                'models': (baremetal_oob_cpu.models | default([])),
+                'health': (baremetal_oob_cpu.health | default([]))
+              }
+            )
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_cpu_cores is defined
+    - baremetal_oob_cpu is defined
+
+- name: Display CPU requirement summary (report)
+  ansible.builtin.debug:
+    msg:
+      - "CPU requirement check:"
+      - "  Inventory host  : {{ inventory_hostname }}"
+      - "  Status          : {{ baremetal_oob_result.requirements.cpu.status | default('UNKNOWN') }}"
+      - "  Reason          : {{ baremetal_oob_result.requirements.cpu.reason | default('') }}"
+      - "  Min CPU cores   : {{ baremetal_oob_result.requirements.cpu.min_cpu_cores | default('n/a') }}"
+      - "  Actual CPU cores: {{ baremetal_oob_result.requirements.cpu.actual_cpu_cores | default('n/a') }}"
+      - "  Sockets         : {{ baremetal_oob_result.requirements.cpu.sockets | default('n/a') }}"
+      - "  Models          : {{ (baremetal_oob_result.requirements.cpu.models | default([])) | join(' | ') if (baremetal_oob_result.requirements.cpu.models is defined) else 'n/a' }}"

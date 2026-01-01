@@ -1,0 +1,203 @@
+---
+# Report-oriented NIC check
+# Inventory required per host: min_nic_count
+#
+# Result contract:
+#   baremetal_oob_result.requirements.nic.status = PASS|FAIL|SKIP
+#   baremetal_oob_result.requirements.nic.reason = string
+#   baremetal_oob_result.requirements.nic.min_nic_count = int
+#   baremetal_oob_result.requirements.nic.usable_nics = int
+#   baremetal_oob_result.requirements.nic.total_nics = int
+#   baremetal_oob_result.requirements.nic.macs = list[str]
+#   baremetal_oob_result.requirements.nic.speeds_mbps = list[int]
+#   baremetal_oob_result.requirements.nic.health = list[str]
+
+- name: Initialize requirements.nic section
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | default({})
+        | combine({'requirements': {'nic': {}}}, recursive=True)
+      }}
+
+- name: Mark NIC SKIP if connectivity/auth failed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'nic': {
+              'status': 'SKIP',
+              'reason': 'Skipped because connectivity/auth failed'
+            }
+          }
+        }, recursive=True)
+      }}
+  when: not (baremetal_oob_can_query_redfish | default(false) | bool)
+
+- name: Mark NIC FAIL if inventory min_nic_count is missing
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'nic': {
+              'status': 'FAIL',
+              'reason': 'Missing required inventory var: min_nic_count'
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_nic_count is not defined
+
+- name: Get EthernetInterfaces collection
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/System.Embedded.1/EthernetInterfaces"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: nic_collection
+  failed_when: false
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_nic_count is defined
+
+- name: Mark NIC FAIL if EthernetInterfaces collection cannot be read
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'nic': {
+              'status': 'FAIL',
+              'reason': 'Failed to read /EthernetInterfaces (HTTP ' ~ (nic_collection.status | default('n/a') | string) ~ ')',
+              'min_nic_count': (min_nic_count | int)
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_nic_count is defined
+    - (nic_collection.status | default(0)) != 200
+
+- name: Get each Ethernet interface
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}{{ item['@odata.id'] }}"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  loop: "{{ nic_collection.json.Members | default([]) }}"
+  loop_control:
+    label: "{{ item['@odata.id'] | default('nic') }}"
+  register: nic_members
+  failed_when: false
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_nic_count is defined
+    - (nic_collection.status | default(0)) == 200
+
+- name: Compute NIC inventory
+  ansible.builtin.set_fact:
+    baremetal_oob_nic:
+      total_nics: "{{ nic_members.results | length }}"
+      usable_nics: >-
+        {{
+          nic_members.results
+          | selectattr('json.InterfaceEnabled', 'defined')
+          | selectattr('json.InterfaceEnabled')
+          | selectattr('json.MACAddress', 'defined')
+          | list
+          | length
+        }}
+      macs: >-
+        {{
+          nic_members.results
+          | map(attribute='json.MACAddress')
+          | select('defined')
+          | list
+        }}
+      speeds_mbps: >-
+        {{
+          nic_members.results
+          | map(attribute='json.SpeedMbps')
+          | select('defined')
+          | list
+        }}
+      health: >-
+        {{
+          nic_members.results
+          | map(attribute='json.Status.Health')
+          | select('defined')
+          | list
+          | unique
+        }}
+  when: nic_members is defined
+
+- name: Set NIC PASS/FAIL based on minimum count
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'nic': (
+              {
+                'status': 'PASS',
+                'reason': 'Sufficient NICs present',
+                'min_nic_count': (min_nic_count | int),
+                'usable_nics': (baremetal_oob_nic.usable_nics | int),
+                'total_nics': (baremetal_oob_nic.total_nics | int),
+                'macs': (baremetal_oob_nic.macs | default([])),
+                'speeds_mbps': (baremetal_oob_nic.speeds_mbps | default([])),
+                'health': (baremetal_oob_nic.health | default([]))
+              }
+              if (baremetal_oob_nic.usable_nics | int) >= (min_nic_count | int)
+              else
+              {
+                'status': 'FAIL',
+                'reason': 'Insufficient usable NICs',
+                'min_nic_count': (min_nic_count | int),
+                'usable_nics': (baremetal_oob_nic.usable_nics | int),
+                'total_nics': (baremetal_oob_nic.total_nics | int),
+                'macs': (baremetal_oob_nic.macs | default([])),
+                'speeds_mbps': (baremetal_oob_nic.speeds_mbps | default([])),
+                'health': (baremetal_oob_nic.health | default([]))
+              }
+            )
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - min_nic_count is defined
+    - baremetal_oob_nic is defined
+
+- name: Display NIC requirement summary (report)
+  ansible.builtin.debug:
+    msg:
+      - "NIC requirement check:"
+      - "  Inventory host : {{ inventory_hostname }}"
+      - "  Status         : {{ baremetal_oob_result.requirements.nic.status | default('UNKNOWN') }}"
+      - "  Reason         : {{ baremetal_oob_result.requirements.nic.reason | default('') }}"
+      - "  Min NIC count  : {{ baremetal_oob_result.requirements.nic.min_nic_count | default('n/a') }}"
+      - "  Usable NICs    : {{ baremetal_oob_result.requirements.nic.usable_nics | default('n/a') }}"
+      - "  Total NICs     : {{ baremetal_oob_result.requirements.nic.total_nics | default('n/a') }}"
+      - "  MACs           : {{ (baremetal_oob_result.requirements.nic.macs | default([])) | join(', ') }}"
+      - "  Speeds (Mbps)  : {{ (baremetal_oob_result.requirements.nic.speeds_mbps | default([])) | join(', ') }}"
+      - "  Health         : {{ (baremetal_oob_result.requirements.nic.health | default([])) | join(', ') }}"

@@ -21,5 +21,9 @@
 - name: Check server NIC info
   ansible.builtin.import_tasks: nic.yml
 
+- name: Check Boot Mode
+  ansible.builtin.import_tasks: boot_mode.yml
+
 - name: Run Summary Report in the last
   ansible.builtin.import_tasks: summary.yml
+

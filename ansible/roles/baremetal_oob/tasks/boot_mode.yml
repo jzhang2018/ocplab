@@ -1,0 +1,58 @@
+---
+# Informational only: report active boot mode if detectable.
+
+- name: BootMode | Read Systems
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/{{ redfish_system_id | default('System.Embedded.1') }}"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ redfish_validate_certs | default(false) }}"
+    return_content: true
+    status_code: [200]
+  register: rf_system
+  failed_when: false
+  changed_when: false
+  delegate_to: localhost
+
+- name: BootMode | Derive mode (informational)
+  ansible.builtin.set_fact:
+    boot_mode: >-
+      {{
+        rf_system.json.Boot.BootSourceOverrideMode
+        | default('UNKNOWN')
+      }}
+
+- name: BootMode | Aggregate result (informational only)
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        (baremetal_oob_result | default({}))
+        | combine(
+            {
+              "boot_mode": {
+                "status": ( 'PASS' if boot_mode != 'UNKNOWN' else 'SKIP' ),
+                "blocking": false,
+                "observed": {
+                  "mode": boot_mode
+                },
+                "expected": { "policy": "informational_only" },
+                "reason": (
+                  'Boot mode detected as ' ~ boot_mode
+                  if boot_mode != 'UNKNOWN'
+                  else 'Boot mode not reported by Redfish (informational only).'
+                )
+              }
+            },
+            recursive=True
+          )
+      }}
+
+- name: BootMode | DEBUG result (task-level dump)
+  ansible.builtin.debug:
+    msg:
+      - "BootMode status    : {{ baremetal_oob_result.boot_mode.status }}"
+      - "BootMode blocking  : {{ baremetal_oob_result.boot_mode.blocking }}"
+      - "BootMode mode      : {{ baremetal_oob_result.boot_mode.observed.mode }}"
+      - "BootMode reason    : {{ baremetal_oob_result.boot_mode.reason }}"

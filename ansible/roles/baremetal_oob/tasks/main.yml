@@ -6,6 +6,9 @@
 - name: Connectivity checks (Redfish/iDRAC)
   ansible.builtin.import_tasks: connectivity.yml
 
+- name: BMC Health Check
+  ansible.builtin.import_tasks: bmc_health.yml
+
 - name: Identify the physical system
   ansible.builtin.import_tasks: identity.yml
 

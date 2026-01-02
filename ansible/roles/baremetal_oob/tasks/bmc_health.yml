@@ -1,0 +1,187 @@
+---
+# Report-oriented BMC / Redfish health sanity
+#
+# Purpose:
+#   Verify that the management plane and platform health are sane enough
+#   to trust OOB data and safely proceed with OCP installation.
+#
+# Design:
+#   - Exactly THREE Redfish calls
+#   - Rollup-based (no per-sensor digging)
+#   - FAIL or SKIP => NOT_READY (handled by summary)
+#   - Never fail the play
+#
+# Result contract:
+#   baremetal_oob_result.requirements.bmc_health.status = PASS|FAIL|SKIP
+#   baremetal_oob_result.requirements.bmc_health.reason = string
+#   baremetal_oob_result.requirements.bmc_health.rollups = dict
+#
+# Optional policy knobs:
+#   bmc_health_block_on_warning: false   # if true, Warning => FAIL
+
+- name: Initialize requirements.bmc_health section
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | default({})
+        | combine({'requirements': {'bmc_health': {}}}, recursive=True)
+      }}
+
+- name: Mark BMC health SKIP if connectivity/auth failed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'bmc_health': {
+              'status': 'SKIP',
+              'reason': 'Skipped because connectivity/auth failed'
+            }
+          }
+        }, recursive=True)
+      }}
+  when: not (baremetal_oob_can_query_redfish | default(false) | bool)
+
+# -------------------------------------------------------------------
+# Call #1: Manager health
+# WHY:
+#   Validates that iDRAC itself is operational and trustworthy.
+#   If Manager health is bad, all other Redfish data is suspect.
+# -------------------------------------------------------------------
+- name: Get Redfish Manager (iDRAC) health
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Managers/iDRAC.Embedded.1"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: rf_manager
+  failed_when: false
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+# -------------------------------------------------------------------
+# Call #2: System rollup health
+# WHY:
+#   Canonical Redfish signal for overall compute platform health
+#   (CPU, memory, firmware-visible faults).
+# -------------------------------------------------------------------
+- name: Get System rollup health
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/System.Embedded.1"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: rf_system
+  failed_when: false
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+# -------------------------------------------------------------------
+# Call #3: Chassis rollup health
+# WHY:
+#   Aggregated physical health (power, thermal, fans).
+#   One call replaces digging into /Power and /Thermal.
+# -------------------------------------------------------------------
+- name: Get Chassis rollup health
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Chassis/System.Embedded.1"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: rf_chassis
+  failed_when: false
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+# -------------------------------------------------------------------
+# Evaluate rollups and decide PASS / FAIL
+# -------------------------------------------------------------------
+- name: Set BMC health result based on rollups
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'bmc_health': (
+              {
+                'status': (
+                  'FAIL'
+                  if (
+                    (rf_manager.json.Status.Health | default('Unknown') | lower) == 'critical'
+                    or (rf_system.json.Status.HealthRollup | default(rf_system.json.Status.Health | default('Unknown')) | lower) == 'critical'
+                    or (rf_chassis.json.Status.HealthRollup | default(rf_chassis.json.Status.Health | default('Unknown')) | lower) == 'critical'
+                    or (
+                      (bmc_health_block_on_warning | default(false) | bool) and (
+                        (rf_manager.json.Status.Health | default('') | lower) == 'warning'
+                        or (rf_system.json.Status.HealthRollup | default('') | lower) == 'warning'
+                        or (rf_chassis.json.Status.HealthRollup | default('') | lower) == 'warning'
+                      )
+                    )
+                  )
+                  else 'PASS'
+                ),
+                'reason': (
+                  'Healthy management, system, and chassis rollups'
+                  if (
+                    (rf_manager.json.Status.Health | default('Unknown') | lower) not in ['critical']
+                    and (rf_system.json.Status.HealthRollup | default(rf_system.json.Status.Health | default('Unknown')) | lower) not in ['critical']
+                    and (rf_chassis.json.Status.HealthRollup | default(rf_chassis.json.Status.Health | default('Unknown')) | lower) not in ['critical']
+                  )
+                  else 'One or more Redfish health rollups is unhealthy'
+                ),
+                'rollups': {
+                  'manager': {
+                    'state': rf_manager.json.Status.State | default('Unknown'),
+                    'health': rf_manager.json.Status.Health | default('Unknown')
+                  },
+                  'system': {
+                    'health': rf_system.json.Status.Health | default('Unknown'),
+                    'health_rollup': rf_system.json.Status.HealthRollup | default('n/a')
+                  },
+                  'chassis': {
+                    'health': rf_chassis.json.Status.Health | default('Unknown'),
+                    'health_rollup': rf_chassis.json.Status.HealthRollup | default('n/a')
+                  }
+                }
+              }
+            )
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - rf_manager is defined
+    - rf_system is defined
+    - rf_chassis is defined
+
+# -------------------------------------------------------------------
+# Reporting
+# -------------------------------------------------------------------
+- name: Display BMC health sanity summary (report)
+  ansible.builtin.debug:
+    msg:
+      - "BMC / Redfish health sanity:"
+      - "  Inventory host             : {{ inventory_hostname }}"
+      - "  Status                     : {{ baremetal_oob_result.requirements.bmc_health.status | default('UNKNOWN') }}"
+      - "  Reason                     : {{ baremetal_oob_result.requirements.bmc_health.reason | default('') }}"
+      - "  Manager(iDRAC)             : {{ baremetal_oob_result.requirements.bmc_health.rollups.manager | default({}) }}"
+      - "  System(baremetal server)   : {{ baremetal_oob_result.requirements.bmc_health.rollups.system | default({}) }}"
+      - "  Chassis(hardware)          : {{ baremetal_oob_result.requirements.bmc_health.rollups.chassis | default({}) }}"

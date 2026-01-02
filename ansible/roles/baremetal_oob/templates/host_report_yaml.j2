@@ -10,6 +10,10 @@
 - "Requirements:"
 {% set req = baremetal_oob_result.requirements | default({}) %}
 
+{% if req.bmc_health is defined %}
+- "  BMC Health : {{ req.bmc_health.status }}  Manager(iDRAC) {{ req.bmc_health.rollups.manager.health | default('UNKNOWN') }}  System(baremetal server) {{ req.bmc_health.rollups.system.health_rollup | default('UNKNOWN') }}  Chassis(hardware) {{ req.bmc_health.rollups.chassis.health_rollup | default('UNKNOWN') }}"
+{% endif %}
+
 {% if req.cpu is defined %}
 - "  CPU    : {{ req.cpu.status }}  cores {{ req.cpu.actual_cpu_cores | default('n/a') }} {{ '>=' if req.cpu.status == 'PASS' else '<' }} {{ req.cpu.min_cpu_cores | default('n/a') }}  sockets {{ req.cpu.sockets | default('n/a') }}  model {{ (req.cpu.models | default([])) | join(', ') }}"
 {% endif %}

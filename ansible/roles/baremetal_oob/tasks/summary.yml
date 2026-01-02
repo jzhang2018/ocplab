@@ -11,7 +11,46 @@
         | combine({'summary': {}}, recursive=True)
       }}
 
-- name: Build list of blocking checks
+# - name: Build list of blocking checks
+#   ansible.builtin.set_fact:
+#     baremetal_oob_blocking_checks: >-
+#       {{
+#         []
+#         +
+#         (
+#           ['connectivity']
+#           if (baremetal_oob_result.connectivity.status | default('FAIL')) != 'PASS'
+#           else []
+#         )
+#         +
+#         (
+#           ['identity']
+#           if (baremetal_oob_result.identity.status | default('FAIL')) != 'PASS'
+#           else []
+#         )
+#         +
+#         (
+#           baremetal_oob_result.requirements | default({})
+#           | dict2items
+#           | selectattr('value.status', 'defined')
+#           | rejectattr('value.status', 'equalto', 'PASS')
+#           | map(attribute='key')
+#           | list
+#         )
+#       }}
+
+
+- name: Summary | Build requirements list for blocker scan (virtualization switch)
+  ansible.builtin.set_fact:
+    req_items_for_blockers: >-
+      {{
+        (baremetal_oob_result.requirements | default({}) | dict2items)
+        | rejectattr('key', 'equalto', 'virtualization')
+        if not (virtualization | default(false) | bool)
+        else (baremetal_oob_result.requirements | default({}) | dict2items)
+      }}
+
+- name: Summary | Build list of blocking checks
   ansible.builtin.set_fact:
     baremetal_oob_blocking_checks: >-
       {{
@@ -30,14 +69,14 @@
         )
         +
         (
-          baremetal_oob_result.requirements | default({})
-          | dict2items
+          req_items_for_blockers
           | selectattr('value.status', 'defined')
           | rejectattr('value.status', 'equalto', 'PASS')
           | map(attribute='key')
           | list
         )
       }}
+
 
 - name: Set overall readiness summary
   ansible.builtin.set_fact:
@@ -59,24 +98,6 @@
           }
         }, recursive=True)
       }}
-
-# - name: Display per-host OOB summary
-#   ansible.builtin.debug:
-#     msg:
-#       - "Bare-metal OOB summary:"
-#       - "  Inventory host : {{ inventory_hostname }}"
-#       - "  Overall status : {{ baremetal_oob_result.summary.overall_status }}"
-#       - "  Recommendation : {{ baremetal_oob_result.summary.recommendation }}"
-#       - "  Blocking checks: {{ baremetal_oob_result.summary.blocking_checks | join(', ') if baremetal_oob_result.summary.blocking_checks | length > 0 else 'None' }}"
-
-# - name: Display end-of-role OOB report (readable lines)
-#   ansible.builtin.debug:
-#     msg: "{{ lookup('template', 'host_report_lines.j2') | from_json }}"
-
-# Option B
-# - name: Display end-of-role OOB report (readable lines)
-#   ansible.builtin.debug:
-#     msg: "{{ lookup('template', 'host_report.j2') }}"
 
 - name: Display end-of-role OOB report (readable lines)
   ansible.builtin.debug:

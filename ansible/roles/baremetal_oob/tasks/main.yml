@@ -24,6 +24,10 @@
 - name: Check Boot Mode
   ansible.builtin.import_tasks: boot_mode.yml
 
+- name: Check Virtualization
+  ansible.builtin.import_tasks: virtualization.yml
+  when: virtualization | default(false) | bool
+
 - name: Run Summary Report in the last
   ansible.builtin.import_tasks: summary.yml
 

@@ -1,0 +1,98 @@
+---
+# Virtualization readiness (BLOCKING) for VMaaS / OpenShift Virtualization (Dell PowerEdge iDRAC9/10)
+# Dell R770 exposes virtualization as BIOS attribute: ProcVirtualization
+# NX/NoExecute is not exposed on this platform and is treated as implicitly enabled.
+
+- name: Virt | Read BIOS (Attributes)
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/System.Embedded.1/Bios"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ redfish_validate_certs | default(false) }}"
+    return_content: true
+    status_code: [200]
+  register: rf_bios
+  failed_when: false
+  changed_when: false
+  delegate_to: localhost
+
+- name: Virt | Derive virtualization value - ProcVirtualization (Processor Virtualization)
+  ansible.builtin.set_fact:
+    virt_value: "{{ rf_bios.json.Attributes.ProcVirtualization | default('UNKNOWN') }}"
+
+- name: Virt | Normalize virtualization state
+  ansible.builtin.set_fact:
+    virt_state: >-
+      {{
+        'ENABLED'
+        if (virt_value | string | lower) == 'enabled'
+        else (
+          'DISABLED'
+          if (virt_value | string | lower) == 'disabled'
+          else 'UNKNOWN'
+        )
+      }}
+
+# Dell R770 does not expose NX/NoExecute in BIOS attributes; treat as implicit enabled.
+- name: Virt | Set NX state (implicit on Dell)
+  ansible.builtin.set_fact:
+    nx_state: "ENABLED"
+    nx_value: "implicit"
+
+- name: Virt | Compute status (blocking)
+  ansible.builtin.set_fact:
+    virt_status: >-
+      {{
+        'PASS'
+        if virt_state == 'ENABLED'
+        else 'FAIL'
+      }}
+    virt_reason: >-
+      {{
+        'CPU virtualization is enabled (ProcVirtualization=Enabled); NX assumed enabled on Dell PowerEdge.'
+        if virt_state == 'ENABLED'
+        else (
+          'CPU virtualization is disabled in BIOS (ProcVirtualization=Disabled).'
+          if virt_state == 'DISABLED'
+          else 'CPU virtualization setting not reported by Redfish BIOS attributes (ProcVirtualization missing/unknown).'
+        )
+      }}
+
+- name: Virt | Aggregate result (BLOCKING)
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        (baremetal_oob_result | default({}))
+        | combine(
+            {
+              "requirements": {
+                "virtualization": {
+                  "status": virt_status,
+                  "blocking": true,
+                  "observed": {
+                    "virt_state": virt_state,
+                    "nx_state": nx_state,
+                    "virt_value": virt_value,
+                    "nx_value": nx_value
+                  },
+                  "expected": {
+                    "virt_extensions": "ENABLED",
+                    "nx": "ENABLED"
+                  },
+                  "reason": virt_reason
+                }
+              }
+            },
+            recursive=True
+          )
+      }}
+
+- name: Virt | DEBUG result (task-level dump)
+  ansible.builtin.debug:
+    msg:
+      - "Virt status    : {{ baremetal_oob_result.requirements.virtualization.status }}"
+      - "Virt blocking  : {{ baremetal_oob_result.requirements.virtualization.blocking }}"
+      - "Virt observed  : {{ baremetal_oob_result.requirements.virtualization.observed }}"
+      - "Virt reason    : {{ baremetal_oob_result.requirements.virtualization.reason }}"

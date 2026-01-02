@@ -3,7 +3,7 @@
 
 - name: BootMode | Read Systems
   ansible.builtin.uri:
-    url: "https://{{ idrac_ip }}/redfish/v1/Systems/{{ redfish_system_id | default('System.Embedded.1') }}"
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/System.Embedded.1 }}"
     method: GET
     user: "{{ idrac_user }}"
     password: "{{ idrac_password }}"
@@ -15,6 +15,10 @@
   failed_when: false
   changed_when: false
   delegate_to: localhost
+
+# - name: debug
+#   ansible.builtin.debug:
+#     msg "{{ rf_system }}"
 
 - name: BootMode | Derive mode (informational)
   ansible.builtin.set_fact:

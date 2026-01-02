@@ -18,11 +18,17 @@
 - "  Memory : {{ req.memory.status }}  {{ req.memory.actual_mem_gb | default('n/a') }} GB {{ '>=' if req.memory.status == 'PASS' else '<' }} {{ req.memory.min_mem_gb | default('n/a') }} GB  DIMMs {{ req.memory.dimms | default('n/a') }}"
 {% endif %}
 
-{% if req.cpu is defined %}
-- "  CPU    : {{ req.cpu.status }}  cores {{ req.cpu.actual_cpu_cores | default('n/a') }} {{ '>=' if req.cpu.status == 'PASS' else '<' }} {{ req.cpu.min_cpu_cores | default('n/a') }}  sockets {{ req.cpu.sockets | default('n/a') }}  model {{ (req.cpu.models | default([])) | join(', ') }}"
-{% endif %}
-
 {% set bm = baremetal_oob_result.boot_mode | default({}) %}
 {% set bm_obs = bm.observed | default({}) %}
-- "Boot Mode    : {{ bm_obs.mode | default('UNKNOWN') }} ({{ bm.status | default('SKIP') }})"
+- "  Boot Mode    : {{ bm_obs.mode | default('UNKNOWN') }} ({{ bm.status | default('SKIP') }})"
+
+{% if virtualization | default(false) %}
+{% if req.virtualization is defined %}
+- "  Virtualization   : {{ req.virtualization.status }}  VT {{ req.virtualization.observed.virt_state | default('UNKNOWN') }}  NX {{ req.virtualization.observed.nx_state | default('UNKNOWN') }}"
+{% else %}
+- "  Virtualization   : SKIP (not evaluated)"
+{% endif %}
+{% else %}
+- "  Virtualization   : N/A (disabled by inventory policy)"
+{% endif %}
 

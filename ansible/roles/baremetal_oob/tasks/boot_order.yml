@@ -1,0 +1,162 @@
+---
+# Boot order / one-time boot readiness (ISO workflow)
+#
+# Inputs:
+#   - boot_mode task provides:
+#       baremetal_oob_result.boot_mode.observed.mode
+#       baremetal_oob_result.boot_mode.observed.boot_source_override_enabled
+#       baremetal_oob_result.boot_mode.observed.boot_source_override_target
+#   - This task queries DellAttributes for VirtualMedia.1.Enable
+#
+# Policy:
+#   PASS only if:
+#     1) Boot mode is UEFI
+#     2) Boot override fields are present (not UNKNOWN)
+#     3) VirtualMedia.1.Enable == Enabled
+#   FAIL otherwise
+#   SKIP if connectivity/auth failed upstream
+
+- name: BootOrder | Initialize requirements.boot_order section
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | default({})
+        | combine({'requirements': {'boot_order': {}}}, recursive=True)
+      }}
+
+- name: BootOrder | SKIP if connectivity/auth failed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'boot_order': {
+              'status': 'SKIP',
+              'reason': 'Skipped because connectivity/auth failed',
+              'policy': {'workflow': 'ISO'}
+            }
+          }
+        }, recursive=True)
+      }}
+  when: not (baremetal_oob_can_query_redfish | default(false) | bool)
+
+# -------------------------------------------------------------------
+# DellAttributes for VirtualMedia capability
+# -------------------------------------------------------------------
+- name: BootOrder | Read DellAttributes (iDRAC) for VirtualMedia
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellAttributes/iDRAC.Embedded.1"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200]
+  register: rf_dell_attrs
+  failed_when: false
+  changed_when: false
+  delegate_to: localhost
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+# Some iDRAC versions return attributes at top-level; others wrap them under "Attributes".
+- name: BootOrder | Select DellAttributes map (top-level or Attributes)
+  ansible.builtin.set_fact:
+    dell_attrs_map: "{{ rf_dell_attrs.json.Attributes | default(rf_dell_attrs.json) | default({}) }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - rf_dell_attrs is defined
+    - rf_dell_attrs.json is defined
+
+- name: BootOrder | Extract observed inputs
+  ansible.builtin.set_fact:
+    bm_mode: "{{ baremetal_oob_result.boot_mode.observed.mode | default('UNKNOWN') }}"
+    bm_ovr_enabled: "{{ baremetal_oob_result.boot_mode.observed.boot_source_override_enabled | default('UNKNOWN') }}"
+    bm_ovr_target: "{{ baremetal_oob_result.boot_mode.observed.boot_source_override_target | default('UNKNOWN') }}"
+    vm_enable: "{{ dell_attrs_map['VirtualMedia.1.Enable'] | default('UNKNOWN') }}"
+    vm_attached: "{{ dell_attrs_map['VirtualMedia.1.Attached'] | default('UNKNOWN') }}"
+    vm_boot_once: "{{ dell_attrs_map['VirtualMedia.1.BootOnce'] | default('UNKNOWN') }}"
+    vm_active_sessions: "{{ dell_attrs_map['VirtualMedia.1.ActiveSessions'] | default('UNKNOWN') }}"
+    vm_max_sessions: "{{ dell_attrs_map['VirtualMedia.1.MaxSessions'] | default('UNKNOWN') }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - dell_attrs_map is defined
+
+- name: BootOrder | Evaluate ISO readiness (UEFI + override capability + VirtualMedia enabled)
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'boot_order': {
+              'status': boot_order_status,
+              'reason': boot_order_reason,
+              'policy': {
+                'workflow': 'ISO',
+                'requires_boot_mode': 'UEFI',
+                'requires_virtual_media': 'Enabled'
+              },
+              'observed': {
+                'boot_mode': bm_mode,
+                'boot_source_override_enabled': bm_ovr_enabled,
+                'boot_source_override_target': bm_ovr_target,
+                'virtual_media_enable': vm_enable,
+                'virtual_media_attached': vm_attached,
+                'virtual_media_boot_once': vm_boot_once,
+                'virtual_media_active_sessions': vm_active_sessions,
+                'virtual_media_max_sessions': vm_max_sessions
+              }
+            }
+          }
+        }, recursive=True)
+      }}
+  vars:
+    boot_mode_is_uefi: "{{ (bm_mode | upper) == 'UEFI' }}"
+    override_fields_present: "{{ (bm_ovr_enabled != 'UNKNOWN') and (bm_ovr_target != 'UNKNOWN') }}"
+    virtual_media_enabled: "{{ (vm_enable | lower) == 'enabled' }}"
+
+    boot_order_status: >-
+      {{
+        'FAIL' if not boot_mode_is_uefi
+        else (
+          'FAIL' if not override_fields_present
+          else (
+            'PASS' if virtual_media_enabled
+            else 'FAIL'
+          )
+        )
+      }}
+
+    boot_order_reason: >-
+      {{
+        'Boot mode is not UEFI; ISO workflow requires UEFI'
+        if not boot_mode_is_uefi
+        else (
+          'Boot override capability missing (BootSourceOverride fields not reported)'
+          if not override_fields_present
+          else (
+            'ISO readiness satisfied (UEFI + boot override controls present + VirtualMedia enabled)'
+            if virtual_media_enabled
+            else 'VirtualMedia is not enabled in iDRAC (ISO cannot be presented as virtual media)'
+          )
+        )
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - bm_mode is defined
+    - bm_ovr_enabled is defined
+    - bm_ovr_target is defined
+    - vm_enable is defined
+
+- name: BootOrder | DEBUG summary (ISO readiness)
+  ansible.builtin.debug:
+    msg:
+      - "Boot order / one-time boot readiness (ISO):"
+      - "  Inventory host : {{ inventory_hostname }}"
+      - "  Status         : {{ baremetal_oob_result.requirements.boot_order.status | default('UNKNOWN') }}"
+      - "  Reason         : {{ baremetal_oob_result.requirements.boot_order.reason | default('') }}"
+      - "  Boot mode      : {{ baremetal_oob_result.requirements.boot_order.observed.boot_mode | default('UNKNOWN') }}"
+      - "  OverrideEnabled: {{ baremetal_oob_result.requirements.boot_order.observed.boot_source_override_enabled | default('UNKNOWN') }}"
+      - "  OverrideTarget : {{ baremetal_oob_result.requirements.boot_order.observed.boot_source_override_target | default('UNKNOWN') }}"
+      - "  VirtualMedia   : Enable={{ baremetal_oob_result.requirements.boot_order.observed.virtual_media_enable | default('UNKNOWN') }}, Attached={{ baremetal_oob_result.requirements.boot_order.observed.virtual_media_attached | default('UNKNOWN') }}, BootOnce={{ baremetal_oob_result.requirements.boot_order.observed.virtual_media_boot_once | default('UNKNOWN') }}"
+      - "  Sessions       : {{ baremetal_oob_result.requirements.boot_order.observed.virtual_media_active_sessions | default('UNKNOWN') }}/{{ baremetal_oob_result.requirements.boot_order.observed.virtual_media_max_sessions | default('UNKNOWN') }}"

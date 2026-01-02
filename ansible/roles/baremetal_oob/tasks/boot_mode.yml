@@ -16,13 +16,11 @@
   changed_when: false
   delegate_to: localhost
 
-- name: BootMode | Derive mode (informational)
+- name: BootMode | Derive mode + override fields (informational)
   ansible.builtin.set_fact:
-    boot_mode: >-
-      {{
-        rf_system.json.Boot.BootSourceOverrideMode
-        | default('UNKNOWN')
-      }}
+    boot_mode: "{{ rf_system.json.Boot.BootSourceOverrideMode | default('UNKNOWN') }}"
+    boot_override_enabled: "{{ rf_system.json.Boot.BootSourceOverrideEnabled | default('UNKNOWN') }}"
+    boot_override_target: "{{ rf_system.json.Boot.BootSourceOverrideTarget | default('UNKNOWN') }}"
 
 - name: BootMode | Aggregate result (informational only)
   ansible.builtin.set_fact:
@@ -35,7 +33,9 @@
                 "status": ( 'PASS' if boot_mode != 'UNKNOWN' else 'SKIP' ),
                 "blocking": false,
                 "observed": {
-                  "mode": boot_mode
+                  "mode": boot_mode,
+                  "boot_source_override_enabled": boot_override_enabled,
+                  "boot_source_override_target": boot_override_target
                 },
                 "expected": { "policy": "informational_only" },
                 "reason": (
@@ -55,4 +55,6 @@
       - "BootMode status    : {{ baremetal_oob_result.boot_mode.status }}"
       - "BootMode blocking  : {{ baremetal_oob_result.boot_mode.blocking }}"
       - "BootMode mode      : {{ baremetal_oob_result.boot_mode.observed.mode }}"
+      - "OverrideEnabled    : {{ baremetal_oob_result.boot_mode.observed.boot_source_override_enabled }}"
+      - "OverrideTarget     : {{ baremetal_oob_result.boot_mode.observed.boot_source_override_target }}"
       - "BootMode reason    : {{ baremetal_oob_result.boot_mode.reason }}"

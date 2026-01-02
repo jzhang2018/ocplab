@@ -30,6 +30,10 @@
 {% set bm_obs = bm.observed | default({}) %}
 - "  Boot Mode    : {{ bm_obs.mode | default('UNKNOWN') }} ({{ bm.status | default('SKIP') }})"
 
+{% if req.boot_order is defined %}
+- "  Boot Order (ISO) : {{ req.boot_order.status }}  BootMode {{ req.boot_order.observed.boot_mode | default('UNKNOWN') }}  VM {{ req.boot_order.observed.virtual_media_enable | default('UNKNOWN') }}  Override {{ req.boot_order.observed.boot_source_override_enabled | default('UNKNOWN') }}/{{ req.boot_order.observed.boot_source_override_target | default('UNKNOWN') }}"
+{% endif %}
+
 {% if virtualization | default(false) %}
 {% if req.virtualization is defined %}
 - "  Virtualization   : {{ req.virtualization.status }}  VT {{ req.virtualization.observed.virt_state | default('UNKNOWN') }}  NX {{ req.virtualization.observed.nx_state | default('UNKNOWN') }}"

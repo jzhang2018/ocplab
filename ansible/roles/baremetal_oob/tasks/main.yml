@@ -9,6 +9,9 @@
 - name: BMC Health Check
   ansible.builtin.import_tasks: bmc_health.yml
 
+- name: Power State Check
+  ansible.builtin.import_tasks: power_state.yml
+
 - name: Identify the physical system
   ansible.builtin.import_tasks: identity.yml
 

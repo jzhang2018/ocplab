@@ -1,0 +1,131 @@
+---
+# Report-oriented Power State policy check
+#
+# Policy (default):
+#   PASS only when PowerState == "Off"
+#   FAIL for any other state (On, PoweringOn, PoweringOff, Resetting, Unknown, etc.)
+#
+# Result contract:
+#   baremetal_oob_result.requirements.power_state.status = PASS|FAIL|SKIP
+#   baremetal_oob_result.requirements.power_state.reason = string
+#   baremetal_oob_result.requirements.power_state.desired = string  (Off)
+#   baremetal_oob_result.requirements.power_state.observed = string
+#   baremetal_oob_result.requirements.power_state.http = string|int (optional)
+
+- name: Initialize requirements.power_state section
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | default({})
+        | combine({'requirements': {'power_state': {}}}, recursive=True)
+      }}
+
+- name: Mark Power State SKIP if connectivity/auth failed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'power_state': {
+              'status': 'SKIP',
+              'reason': 'Skipped because connectivity/auth failed',
+              'desired': 'Off'
+            }
+          }
+        }, recursive=True)
+      }}
+  when: not (baremetal_oob_can_query_redfish | default(false) | bool)
+
+# -------------------------------------------------------------------
+# Call #1 (only call): System resource
+# WHY:
+#   PowerState is authoritative at the System level and is required to
+#   decide whether the node is in a safe, deterministic state for
+#   agent-based provisioning (desired Off).
+# -------------------------------------------------------------------
+- name: Get System PowerState
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/System.Embedded.1"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: rf_system_power
+  failed_when: false
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+- name: Mark Power State FAIL if System resource cannot be read
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'power_state': {
+              'status': 'FAIL',
+              'reason': 'Failed to read /Systems/System.Embedded.1 (HTTP ' ~ (rf_system_power.status | default('n/a') | string) ~ ')',
+              'desired': 'Off',
+              'observed': 'Unknown',
+              'http': (rf_system_power.status | default('n/a') | string)
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (rf_system_power.status | default(0)) != 200
+
+- name: Extract observed PowerState
+  ansible.builtin.set_fact:
+    baremetal_oob_power_state_observed: "{{ rf_system_power.json.PowerState | default('Unknown') }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (rf_system_power.status | default(0)) == 200
+
+- name: Set Power State PASS/FAIL based on desired Off
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'power_state': (
+              {
+                'status': 'PASS',
+                'reason': 'PowerState is Off (ready for agent-based installation)',
+                'desired': 'Off',
+                'observed': (baremetal_oob_power_state_observed | string),
+                'http': (rf_system_power.status | default('n/a') | string)
+              }
+              if (baremetal_oob_power_state_observed | lower) == 'off'
+              else
+              {
+                'status': 'FAIL',
+                'reason': 'PowerState is not Off (policy requires Off for agent-based installation)',
+                'desired': 'Off',
+                'observed': (baremetal_oob_power_state_observed | string),
+                'http': (rf_system_power.status | default('n/a') | string)
+              }
+            )
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (rf_system_power.status | default(0)) == 200
+    - baremetal_oob_power_state_observed is defined
+
+- name: Display Power State policy summary (report)
+  ansible.builtin.debug:
+    msg:
+      - "Power state policy check:"
+      - "  Inventory host : {{ inventory_hostname }}"
+      - "  Status         : {{ baremetal_oob_result.requirements.power_state.status | default('UNKNOWN') }}"
+      - "  Reason         : {{ baremetal_oob_result.requirements.power_state.reason | default('') }}"
+      - "  Desired        : {{ baremetal_oob_result.requirements.power_state.desired | default('n/a') }}"
+      - "  Observed       : {{ baremetal_oob_result.requirements.power_state.observed | default('n/a') }}"
+      - "  HTTP           : {{ baremetal_oob_result.requirements.power_state.http | default('n/a') }}"

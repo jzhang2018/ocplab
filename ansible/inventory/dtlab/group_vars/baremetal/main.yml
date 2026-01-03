@@ -3,6 +3,30 @@
 # All hosts must support VMaaS
 virtualization: true
 
+# NTP profile - controller or internal_ntp
+time_ref_profile: controller
+max_time_drift_seconds: 60
+
+time_ref_profiles:
+  controller:
+    exec_on: localhost
+    host: "ansible controller"
+    command: "date -u +%s"
+
+  internal_ntp:
+    exec_on: localhost
+    host: "0.pool.ntp.org"
+    # command: "<placeholder>"
+    command: >-
+      python3 -c "import socket,struct;
+      host='0.pool.ntp.org';
+      s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2);
+      s.sendto(b'\x1b'+47*b'\0',(host,123));
+      data,_=s.recvfrom(48);
+      i=struct.unpack('!12I',data);
+      t=i[10]+i[11]/2**32;
+      print(int(t-2208988800))"
+
 # Secrets are stored in vault.yml as per-host mappings, keyed by inventory_hostname.
 # Required vault variables:
 #   idrac_passwords: dict[inventory_hostname] -> password

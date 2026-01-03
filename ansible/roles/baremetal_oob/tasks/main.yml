@@ -1,8 +1,6 @@
 #SPDX-License-Identifier: MIT-0
 ---
 # tasks file for baremetal_oob
-
-# Entry point for the role
 - name: Connectivity checks (Redfish/iDRAC)
   ansible.builtin.import_tasks: connectivity.yml
 
@@ -36,6 +34,9 @@
 - name: Check Virtualization
   ansible.builtin.import_tasks: virtualization.yml
   when: virtualization | default(false) | bool
+
+- name: Check NTP
+  ansible.builtin.import_tasks: time_ntp.yml
 
 - name: Run Summary Report in the last
   ansible.builtin.import_tasks: summary.yml

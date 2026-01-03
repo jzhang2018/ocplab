@@ -1,0 +1,369 @@
+---
+# Time / NTP sanity (OOB) - drift check against a configurable reference clock
+#
+# Inventory knobs:
+#   time_ref_profile: controller
+#   time_ref_profiles:
+#     controller:
+#       exec_on: localhost
+#       command: "date -u +%s"
+#     internal_ntp:
+#       exec_on: localhost
+#       host: "ntp.corp.example.com"   # optional, informational
+#       command: "__PLACEHOLDER__"     # future implementation
+#
+#   max_time_drift_seconds: 60
+#
+# Policy:
+#   PASS if abs(BMC_time - reference_time) <= max_time_drift_seconds
+#   FAIL otherwise
+#   FAIL if BMC time missing/unparseable
+#   FAIL if reference profile missing/command fails/command output not epoch seconds
+#   SKIP only if connectivity/auth failed upstream
+
+- name: TimeNTP | Initialize requirements.time_ntp section
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | default({})
+        | combine({'requirements': {'time_ntp': {}}}, recursive=True)
+      }}
+
+- name: TimeNTP | SKIP if connectivity/auth failed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'time_ntp': {
+              'status': 'SKIP',
+              'reason': 'Skipped because connectivity/auth failed',
+              'policy': {
+                'reference_profile': (time_ref_profile | default('controller')),
+                'max_drift_seconds': (max_time_drift_seconds | default(60) | int)
+              }
+            }
+          }
+        }, recursive=True)
+      }}
+  when: not (baremetal_oob_can_query_redfish | default(false) | bool)
+
+# ------------------------------
+# Select reference profile
+# ------------------------------
+- name: TimeNTP | Select reference profile
+  ansible.builtin.set_fact:
+    time_ref_selected_profile: "{{ time_ref_profile | default('controller') }}"
+    time_ref_selected: >-
+      {{
+        (time_ref_profiles | default({})).get(
+          (time_ref_profile | default('controller')),
+          {}
+        )
+      }}
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+# - name: TimeNTP | DEBUG time_ref_profiles keys (one-time)
+#   ansible.builtin.debug:
+#     msg:
+#       - "time_ref_profile={{ time_ref_profile | default('UNSET') }}"
+#       - "time_ref_profiles keys={{ (time_ref_profiles | default({})).keys() | list }}"
+#       - "time_ref_profiles(full)={{ time_ref_profiles | default({}) }}"
+#   delegate_to: localhost
+
+- name: TimeNTP | FAIL if reference profile missing
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'time_ntp': {
+              'status': 'FAIL',
+              'reason': 'Reference profile not found in time_ref_profiles: ' ~ (time_ref_selected_profile | string),
+              'policy': {
+                'reference_profile': (time_ref_selected_profile | string),
+                'max_drift_seconds': (max_time_drift_seconds | default(60) | int)
+              }
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (time_ref_selected | default({}) | length) == 0
+
+- name: TimeNTP | FAIL if reference command is placeholder or empty
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'time_ntp': {
+              'status': 'FAIL',
+              'reason': 'Reference command is not implemented for profile: ' ~ (time_ref_selected_profile | string),
+              'policy': {
+                'reference_profile': (time_ref_selected_profile | string),
+                'max_drift_seconds': (max_time_drift_seconds | default(60) | int)
+              }
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (time_ref_selected | default({}) | length) > 0
+    - (time_ref_selected.command | default('') | trim) in ['', '__PLACEHOLDER__']
+
+# -------------------------------------------------------------------
+# Call #1: Manager resource for BMC time
+# -------------------------------------------------------------------
+- name: TimeNTP | Read Manager DateTime
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Managers/iDRAC.Embedded.1"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ redfish_validate_certs | default(false) }}"
+    return_content: true
+    status_code: [200]
+    headers:
+      Accept: "application/json"
+  register: rf_manager_time
+  failed_when: false
+  changed_when: false
+  delegate_to: localhost
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (baremetal_oob_result.requirements.time_ntp.status | default('')) not in ['FAIL', 'SKIP']
+
+- name: TimeNTP | Extract BMC DateTime string
+  ansible.builtin.set_fact:
+    bmc_datetime_raw: "{{ rf_manager_time.json.DateTime | default('') | string }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (baremetal_oob_result.requirements.time_ntp.status | default('')) not in ['FAIL', 'SKIP']
+    - rf_manager_time is defined
+    - rf_manager_time.json is defined
+
+- name: TimeNTP | FAIL if BMC DateTime missing
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'time_ntp': {
+              'status': 'FAIL',
+              'reason': 'BMC DateTime missing from Redfish Manager resource',
+              'policy': {
+                'reference_profile': (time_ref_selected_profile | default('controller') | string),
+                'max_drift_seconds': (max_time_drift_seconds | default(60) | int)
+              },
+              'observed': {
+                'bmc_datetime': (bmc_datetime_raw | default('')),
+                'ref_epoch_utc': 'n/a',
+                'bmc_epoch_utc': 'n/a',
+                'drift_seconds': 'n/a',
+                'ref_profile': (time_ref_selected_profile | default('controller') | string),
+                'ref_host': (time_ref_selected.host | default(time_ref_selected_profile) | string)
+              }
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (baremetal_oob_result.requirements.time_ntp.status | default('')) not in ['FAIL', 'SKIP']
+    - (bmc_datetime_raw | default('') | length) == 0
+
+# Parse BMC time to epoch seconds on controller (handles Z / offsets)
+- name: TimeNTP | Convert BMC DateTime to epoch seconds (controller parsing)
+  ansible.builtin.command: "date -d '{{ bmc_datetime_raw }}' +%s"
+  register: bmc_epoch_cmd
+  changed_when: false
+  failed_when: false
+  delegate_to: localhost
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (baremetal_oob_result.requirements.time_ntp.status | default('')) not in ['FAIL', 'SKIP']
+    - (bmc_datetime_raw | default('') | length) > 0
+
+- name: TimeNTP | FAIL if BMC DateTime cannot be parsed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'time_ntp': {
+              'status': 'FAIL',
+              'reason': 'Unable to parse BMC DateTime into epoch seconds on controller',
+              'policy': {
+                'reference_profile': (time_ref_selected_profile | default('controller') | string),
+                'max_drift_seconds': (max_time_drift_seconds | default(60) | int)
+              },
+              'observed': {
+                'bmc_datetime': bmc_datetime_raw,
+                'ref_epoch_utc': 'n/a',
+                'bmc_epoch_utc': (bmc_epoch_cmd.stdout | default('n/a')),
+                'drift_seconds': 'n/a',
+                'ref_profile': (time_ref_selected_profile | default('controller') | string),
+                'ref_host': (time_ref_selected.host | default(time_ref_selected_profile) | string)
+              }
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (baremetal_oob_result.requirements.time_ntp.status | default('')) not in ['FAIL', 'SKIP']
+    - (bmc_epoch_cmd.rc | default(1) | int) != 0
+
+# ------------------------------
+# Reference epoch (run profile command)
+# ------------------------------
+- name: TimeNTP | Get reference epoch seconds (profile command must return epoch)
+  ansible.builtin.command: "{{ time_ref_selected.command }}"
+  register: ref_epoch_cmd
+  changed_when: false
+  failed_when: false
+  delegate_to: "{{ time_ref_selected.exec_on | default('localhost') }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (baremetal_oob_result.requirements.time_ntp.status | default('')) not in ['FAIL', 'SKIP']
+    - (time_ref_selected | default({}) | length) > 0
+    - (time_ref_selected.command | default('') | trim) not in ['', '__PLACEHOLDER__']
+    - (bmc_epoch_cmd.rc | default(1) | int) == 0
+
+- name: TimeNTP | Print out result after the NTP server call
+  ansible.builtin.debug:
+    msg:
+      - "ref rc={{ ref_epoch_cmd.rc | default('n/a') }}"
+      - "ref stdout='{{ ref_epoch_cmd.stdout | default('') }}'"
+      - "ref stderr='{{ ref_epoch_cmd.stderr | default('') }}'"
+  delegate_to: localhost
+
+- name: TimeNTP | FAIL if reference command failed
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'time_ntp': {
+              'status': 'FAIL',
+              'reason': 'Reference time command failed for profile ' ~ (time_ref_selected_profile | string) ~ ' (rc ' ~ (ref_epoch_cmd.rc | string) ~ ')',
+              'policy': {
+                'reference_profile': (time_ref_selected_profile | string),
+                'max_drift_seconds': (max_time_drift_seconds | default(60) | int)
+              },
+              'observed': {
+                'bmc_datetime': bmc_datetime_raw,
+                'ref_epoch_utc': (ref_epoch_cmd.stdout | default('')),
+                'bmc_epoch_utc': (bmc_epoch_cmd.stdout | default('')),
+                'drift_seconds': 'n/a',
+                'ref_profile': (time_ref_selected_profile | string),
+                'ref_host': (time_ref_selected.host | default(time_ref_selected_profile) | string)
+              }
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (baremetal_oob_result.requirements.time_ntp.status | default('')) not in ['FAIL', 'SKIP']
+    - ref_epoch_cmd is defined
+    - (ref_epoch_cmd.rc | default(1) | int) != 0
+
+- name: TimeNTP | FAIL if reference command did not return epoch seconds
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'time_ntp': {
+              'status': 'FAIL',
+              'reason': 'Reference time command did not return epoch seconds (got: ' ~ (ref_epoch_cmd.stdout | default('') | trim) ~ ')',
+              'policy': {
+                'reference_profile': (time_ref_selected_profile | string),
+                'max_drift_seconds': (max_time_drift_seconds | default(60) | int)
+              },
+              'observed': {
+                'bmc_datetime': bmc_datetime_raw,
+                'ref_epoch_utc': (ref_epoch_cmd.stdout | default('') | trim),
+                'bmc_epoch_utc': (bmc_epoch_cmd.stdout | default('') | trim),
+                'drift_seconds': 'n/a',
+                'ref_profile': (time_ref_selected_profile | string),
+                'ref_host': (time_ref_selected.host | default(time_ref_selected_profile) | string)
+              }
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (baremetal_oob_result.requirements.time_ntp.status | default('')) not in ['FAIL', 'SKIP']
+    - ref_epoch_cmd is defined
+    - (ref_epoch_cmd.rc | default(1) | int) == 0
+    - (ref_epoch_cmd.stdout | default('') | trim) is not match('^[0-9]+$')
+
+# ------------------------------
+# Compute drift and set PASS/FAIL
+# ------------------------------
+- name: TimeNTP | Compute drift and set PASS/FAIL
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'time_ntp': {
+              'status': time_ntp_status,
+              'reason': time_ntp_reason,
+              'policy': {
+                'reference_profile': (time_ref_selected_profile | string),
+                'max_drift_seconds': max_drift
+              },
+              'observed': {
+                'bmc_datetime': bmc_datetime_raw,
+                'ref_epoch_utc': ref_epoch,
+                'bmc_epoch_utc': bmc_epoch,
+                'drift_seconds': drift,
+                'ref_profile': (time_ref_selected_profile | string),
+                'ref_host': (time_ref_selected.host | default(time_ref_selected_profile) | string)
+              }
+            }
+          }
+        }, recursive=True)
+      }}
+  vars:
+    max_drift: "{{ max_time_drift_seconds | default(60) | int }}"
+    ref_epoch: "{{ (ref_epoch_cmd.stdout | default('0') | trim) | int }}"
+    bmc_epoch: "{{ (bmc_epoch_cmd.stdout | default('0') | trim) | int }}"
+    drift: "{{ (ref_epoch | int - bmc_epoch | int) | abs }}"
+    time_ntp_status: "{{ 'PASS' if (drift | int) <= (max_drift | int) else 'FAIL' }}"
+    time_ntp_reason: >-
+      {{
+        'BMC time drift ' ~ (drift | int) ~ 's within threshold ' ~ (max_drift | int) ~ 's'
+        if (drift | int) <= (max_drift | int)
+        else
+        'BMC time drift ' ~ (drift | int) ~ 's exceeds threshold ' ~ (max_drift | int) ~ 's'
+      }}
+
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (baremetal_oob_result.requirements.time_ntp.status | default('')) not in ['FAIL', 'SKIP']
+    - ref_epoch_cmd is defined
+    - (ref_epoch_cmd.rc | default(1) | int) == 0
+    - (bmc_epoch_cmd.rc | default(1) | int) == 0
+    - (ref_epoch_cmd.stdout | default('') | trim) is match('^[0-9]+$')
+
+- name: TimeNTP | DEBUG summary
+  ansible.builtin.debug:
+    msg:
+      - "Time / NTP sanity:"
+      - "  Inventory host : {{ inventory_hostname }}"
+      - "  Status         : {{ baremetal_oob_result.requirements.time_ntp.status | default('UNKNOWN') }}"
+      - "  Reason         : {{ baremetal_oob_result.requirements.time_ntp.reason | default('') }}"
+      - "  Ref profile    : {{ baremetal_oob_result.requirements.time_ntp.observed.ref_profile | default(time_ref_selected_profile | default('controller')) }}"
+      - "  Ref host       : {{ baremetal_oob_result.requirements.time_ntp.observed.ref_host | default('n/a') }}"
+      - "  BMC DateTime   : {{ baremetal_oob_result.requirements.time_ntp.observed.bmc_datetime | default('n/a') }}"
+      - "  Drift (s)      : {{ baremetal_oob_result.requirements.time_ntp.observed.drift_seconds | default('n/a') }}"
+      - "  Threshold (s)  : {{ baremetal_oob_result.requirements.time_ntp.policy.max_drift_seconds | default('n/a') }}"

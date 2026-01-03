@@ -44,3 +44,6 @@
 - "  Virtualization   : N/A (disabled by inventory policy)"
 {% endif %}
 
+{% if req.time_ntp is defined %}
+- "  Time / NTP : {{ req.time_ntp.status }}  drift {{ req.time_ntp.observed.drift_seconds | default('n/a') }}s {{ '<=' if req.time_ntp.status == 'PASS' else '>' }} {{ req.time_ntp.policy.max_drift_seconds | default('n/a') }}s  ref {{ req.time_ntp.policy.reference_profile | default('n/a') }} {{ req.time_ntp.observed.ref_host | default('n/a') }}"
+{% endif %}

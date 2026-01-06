@@ -59,8 +59,15 @@
     headers:
       Accept: "application/json"
   delegate_to: localhost
-  register: stor_storage_collection
+  register: rf_storage_collection
   failed_when: false
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+- name: DEBUG A - /Storage raw response (status + Members)
+  ansible.builtin.debug:
+    msg:
+      http_status: "{{ rf_storage_collection.status }}"
+      members: "{{ rf_storage_collection.json.Members | default([]) }}"
   when: baremetal_oob_can_query_redfish | default(false) | bool
 
 - name: Storage Gather - Initialize controller URI list
@@ -71,12 +78,18 @@
 - name: Storage Gather - Build controller URIs from /Storage Members
   ansible.builtin.set_fact:
     stor_controller_uris: "{{ stor_controller_uris + [ item['@odata.id'] ] }}"
-  loop: "{{ stor_storage_collection.json.Members | default([]) }}"
+  loop: "{{ rf_storage_collection.json.Members | default([]) }}"
   when:
     - baremetal_oob_can_query_redfish | default(false) | bool
-    - (stor_storage_collection.status | default(0)) == 200
+    - (rf_storage_collection.status | default(0)) == 200
     - item is mapping
     - item['@odata.id'] is defined
+
+- name: DEBUG B - Extracted controller URIs
+  ansible.builtin.debug:
+    msg:
+      controller_uris: "{{ stor_controller_uris | default([]) }}"
+      controller_uris_count: "{{ stor_controller_uris | default([]) | length }}"
 
 - name: Storage Gather - Promote Storage collection observation into storage_observed
   ansible.builtin.set_fact:
@@ -84,7 +97,7 @@
       {{
         storage_observed | combine({
           'storage_collection': {
-            'http_status': (stor_storage_collection.status | default('n/a')),
+            'http_status': (rf_storage_collection.status | default('n/a')),
             'controller_uris': (stor_controller_uris | default([]))
           }
         }, recursive=True)
@@ -157,6 +170,28 @@
     - (storage_observed.storage_collection.http_status | default('n/a') | string) == '200'
     - (storage_observed.storage_collection.controller_uris | default([]) | length) > 0
 
+- name: DEBUG C - Controller detail responses (per controller)
+  ansible.builtin.debug:
+    msg:
+      controller_uri: "{{ item.item }}"
+      http_status: "{{ item.status }}"
+      json_keys: "{{ item.json.keys() | list if item.json is defined else 'no json' }}"
+      volumes_ref: >-
+        {{
+          (item.json.Volumes['@odata.id'])
+          if (item.json is defined and item.json.Volumes is defined and item.json.Volumes['@odata.id'] is defined)
+          else 'none'
+        }}
+      drives_count: >-
+        {{
+          (item.json.Drives | length)
+          if (item.json is defined and item.json.Drives is defined)
+          else 0
+        }}
+  loop: "{{ stor_controller_details.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+
 # ----------------------------
 # 3) Aggregate observed data
 # ----------------------------
@@ -194,26 +229,24 @@
             else []
           )
       }}
-    stor_drive_uris: >-
-      {{
-        stor_drive_uris
-        + (
-            (item.json.Drives | default([]))
-            | map('extract', '@odata.id')
-            | select('defined')
-            | list
-            if ((item.status | default(0)) == 200
-                and (item.json is defined)
-                and (item.json.Drives is defined))
-            else []
-          )
-      }}
   loop: "{{ stor_controller_details.results | default([]) }}"
   loop_control:
     label: "{{ (item.item | default('unknown')) ~ ' (HTTP ' ~ (item.status | default('n/a') | string) ~ ')' }}"
   when:
     - baremetal_oob_can_query_redfish | default(false) | bool
     - stor_controller_details is defined
+
+- name: Storage Gather - Aggregate drive URIs (append)
+  ansible.builtin.set_fact:
+    stor_drive_uris: "{{ (stor_drive_uris | default([])) + [ item.1['@odata.id'] ] }}"
+  loop: "{{ (stor_controller_details.results | default([])) | subelements('json.Drives', skip_missing=True) }}"
+  loop_control:
+    label: "{{ item.0.item | default('unknown-controller') }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (item.0.status | default(0)) == 200
+    - item.1 is mapping
+    - item.1['@odata.id'] is defined
 
 - name: Storage Gather - De-duplicate aggregated URIs
   ansible.builtin.set_fact:
@@ -236,6 +269,13 @@
   when:
     - baremetal_oob_can_query_redfish | default(false) | bool
     - stor_controller_details is defined
+
+- name: DEBUG D - storage_observed summary after aggregation
+  ansible.builtin.debug:
+    msg:
+      volumes_collection_uris: "{{ storage_observed.volume_collection_uris | default([]) }}"
+      volumes_collection_uris_count: "{{ storage_observed.volume_collection_uris | default([]) | length }}"
+      drive_uris_count: "{{ storage_observed.drive_uris | default([]) | length }}"
 
 # ----------------------------
 # 4) Observed summary (no decisions yet)
@@ -311,3 +351,15 @@
       - "  Controllers detail OK  : {{ baremetal_oob_result.requirements.storage.controllers_detail_ok | default('n/a') }}"
       - "  Volumes URIs count     : {{ baremetal_oob_result.requirements.storage.volumes_collection_uris_count | default('n/a') }}"
       - "  Drives URIs count      : {{ baremetal_oob_result.requirements.storage.drive_uris_count | default('n/a') }}"
+
+
+
+# Optional cleanup (not required, but aligns with your naming rule)
+
+# If you want to follow your new naming convention:
+
+# Rename stor_controller_uris → agg_controller_uris
+
+# Rename stor_controller_details → rf_controller_details
+
+# Rename stor_* aggregation lists → agg_*

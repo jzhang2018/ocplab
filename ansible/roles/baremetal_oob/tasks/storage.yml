@@ -1,0 +1,13 @@
+# storage.yml - orchestrator
+- name: Storage - STEP 1 Discovery
+  ansible.builtin.include_tasks: storage/gather.yml
+
+# - name: Storage - STEP 2 Enumerate controllers, volumes/drives
+#   ansible.builtin.include_tasks: storage/enum_ctrl.yml 
+
+
+  # stor_03_candidates.yml
+  # stor_04_filter_media.yml
+  # stor_05_filter_size.yml
+  # stor_06_filter_health.yml
+  # stor_07_decide.yml

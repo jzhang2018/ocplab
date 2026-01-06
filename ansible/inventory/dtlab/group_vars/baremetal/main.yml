@@ -31,3 +31,9 @@ time_ref_profiles:
 # Required vault variables:
 #   idrac_passwords: dict[inventory_hostname] -> password
 idrac_password: "{{ idrac_passwords[inventory_hostname] }}"
+
+# Storage
+min_storage_gb: 120
+storage_media_type:
+  - SSD
+  - NVMe

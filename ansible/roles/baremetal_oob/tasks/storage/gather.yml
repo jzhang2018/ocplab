@@ -1,0 +1,313 @@
+# tasks/storage/gather.yml
+#
+# Gather-only storage observation via Redfish (Dell iDRAC10 on R770).
+# Hardcoded entrypoint:
+#   GET /redfish/v1/Systems/System.Embedded.1/Storage
+#
+# Outputs:
+#   - storage_observed: observed Redfish data for later parse/filter steps
+#   - baremetal_oob_result.requirements.storage: observed summary (PASS/FAIL/SKIP + counts)
+
+- name: Storage Gather - Initialize requirements.storage
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | default({})
+        | combine({'requirements': {'storage': {}}}, recursive=True)
+      }}
+
+- name: Storage Gather - Initialize storage_observed (first time only)
+  ansible.builtin.set_fact:
+    storage_observed:
+      storage_collection:
+        http_status: "n/a"
+        controller_uris: []
+      controllers: []
+      volume_collection_uris: []
+      drive_uris: []
+  when: storage_observed is not defined
+
+- name: Storage Gather - SKIP if Redfish cannot be queried
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'storage': {
+              'status': 'SKIP',
+              'reason': 'Skipped because Redfish connectivity/auth failed'
+            }
+          }
+        }, recursive=True)
+      }}
+  when: not (baremetal_oob_can_query_redfish | default(false) | bool)
+
+# ----------------------------
+# 1) Read Storage collection
+# ----------------------------
+
+- name: Storage Gather - Read Storage collection (/Storage)
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}/redfish/v1/Systems/System.Embedded.1/Storage"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: stor_storage_collection
+  failed_when: false
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+- name: Storage Gather - Initialize controller URI list
+  ansible.builtin.set_fact:
+    stor_controller_uris: []
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+- name: Storage Gather - Build controller URIs from /Storage Members
+  ansible.builtin.set_fact:
+    stor_controller_uris: "{{ stor_controller_uris + [ item['@odata.id'] ] }}"
+  loop: "{{ stor_storage_collection.json.Members | default([]) }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (stor_storage_collection.status | default(0)) == 200
+    - item is mapping
+    - item['@odata.id'] is defined
+
+- name: Storage Gather - Promote Storage collection observation into storage_observed
+  ansible.builtin.set_fact:
+    storage_observed: >-
+      {{
+        storage_observed | combine({
+          'storage_collection': {
+            'http_status': (stor_storage_collection.status | default('n/a')),
+            'controller_uris': (stor_controller_uris | default([]))
+          }
+        }, recursive=True)
+      }}
+  when: baremetal_oob_can_query_redfish | default(false) | bool
+
+- name: Storage Gather - FAIL if Storage collection cannot be read
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'storage': {
+              'status': 'FAIL',
+              'reason': 'Failed to read /Storage collection (HTTP ' ~ (storage_observed.storage_collection.http_status | string) ~ ')',
+              'http_status': storage_observed.storage_collection.http_status,
+              'controllers_count': 0
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (storage_observed.storage_collection.http_status | default('n/a') | string) != '200'
+
+- name: Storage Gather - FAIL if Storage collection has zero controllers
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'storage': {
+              'status': 'FAIL',
+              'reason': 'Storage collection returned zero controllers; cannot enumerate storage',
+              'http_status': storage_observed.storage_collection.http_status,
+              'controllers_count': 0
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (storage_observed.storage_collection.http_status | default('n/a') | string) == '200'
+    - (storage_observed.storage_collection.controller_uris | default([]) | length) == 0
+
+# ----------------------------
+# 2) Read controller details
+# ----------------------------
+
+- name: Storage Gather - Read each controller detail
+  ansible.builtin.uri:
+    url: "https://{{ idrac_ip }}{{ item }}"
+    method: GET
+    user: "{{ idrac_user }}"
+    password: "{{ idrac_password }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+    status_code: [200, 401, 403, 404]
+    headers:
+      Accept: "application/json"
+  delegate_to: localhost
+  register: stor_controller_details
+  failed_when: false
+  loop: "{{ storage_observed.storage_collection.controller_uris | default([]) }}"
+  loop_control:
+    label: "{{ item }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (storage_observed.storage_collection.http_status | default('n/a') | string) == '200'
+    - (storage_observed.storage_collection.controller_uris | default([]) | length) > 0
+
+# ----------------------------
+# 3) Aggregate observed data
+# ----------------------------
+
+- name: Storage Gather - Initialize aggregation lists
+  ansible.builtin.set_fact:
+    stor_controllers: []
+    stor_volume_collection_uris: []
+    stor_drive_uris: []
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - stor_controller_details is defined
+
+- name: Storage Gather - Aggregate controllers + volumes/drives URIs
+  ansible.builtin.set_fact:
+    stor_controllers: >-
+      {{
+        stor_controllers + [
+          {
+            'uri': (item.item | default('unknown')),
+            'http_status': (item.status | default('n/a')),
+            'json': (item.json | default({})) if ((item.status | default(0)) == 200) else {}
+          }
+        ]
+      }}
+    stor_volume_collection_uris: >-
+      {{
+        stor_volume_collection_uris
+        + (
+            [ item.json.Volumes['@odata.id'] ]
+            if ((item.status | default(0)) == 200
+                and (item.json is defined)
+                and (item.json.Volumes is defined)
+                and (item.json.Volumes['@odata.id'] is defined))
+            else []
+          )
+      }}
+    stor_drive_uris: >-
+      {{
+        stor_drive_uris
+        + (
+            (item.json.Drives | default([]))
+            | map('extract', '@odata.id')
+            | select('defined')
+            | list
+            if ((item.status | default(0)) == 200
+                and (item.json is defined)
+                and (item.json.Drives is defined))
+            else []
+          )
+      }}
+  loop: "{{ stor_controller_details.results | default([]) }}"
+  loop_control:
+    label: "{{ (item.item | default('unknown')) ~ ' (HTTP ' ~ (item.status | default('n/a') | string) ~ ')' }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - stor_controller_details is defined
+
+- name: Storage Gather - De-duplicate aggregated URIs
+  ansible.builtin.set_fact:
+    stor_volume_collection_uris: "{{ stor_volume_collection_uris | default([]) | unique }}"
+    stor_drive_uris: "{{ stor_drive_uris | default([]) | unique }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - stor_controller_details is defined
+
+- name: Storage Gather - Promote aggregation into storage_observed
+  ansible.builtin.set_fact:
+    storage_observed: >-
+      {{
+        storage_observed | combine({
+          'controllers': (stor_controllers | default([])),
+          'volume_collection_uris': (stor_volume_collection_uris | default([])),
+          'drive_uris': (stor_drive_uris | default([]))
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - stor_controller_details is defined
+
+# ----------------------------
+# 4) Observed summary (no decisions yet)
+# ----------------------------
+
+- name: Storage Gather - Compute controller detail OK/FAIL counts
+  ansible.builtin.set_fact:
+    stor_ctrl_ok: "{{ (storage_observed.controllers | default([]) | selectattr('http_status', 'equalto', 200) | list | length) }}"
+    stor_ctrl_fail: "{{ (storage_observed.controllers | default([]) | rejectattr('http_status', 'equalto', 200) | list | length) }}"
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - storage_observed is defined
+
+- name: Storage Gather - FAIL if no controller details could be read
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'storage': {
+              'status': 'FAIL',
+              'reason': 'Failed to read any Storage controller details; cannot enumerate drives/volumes',
+              'http_status': storage_observed.storage_collection.http_status,
+              'controllers_count': (storage_observed.storage_collection.controller_uris | default([]) | length),
+              'controllers_detail_ok': (stor_ctrl_ok | default(0)),
+              'controllers_detail_fail': (stor_ctrl_fail | default(0)),
+              'volumes_collection_uris_count': (storage_observed.volume_collection_uris | default([]) | length),
+              'drive_uris_count': (storage_observed.drive_uris | default([]) | length)
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (storage_observed.storage_collection.http_status | default('n/a') | string) == '200'
+    - (storage_observed.storage_collection.controller_uris | default([]) | length) > 0
+    - (stor_ctrl_ok | default(0) | int) == 0
+
+- name: Storage Gather - PASS when storage data gathered
+  ansible.builtin.set_fact:
+    baremetal_oob_result: >-
+      {{
+        baremetal_oob_result | combine({
+          'requirements': {
+            'storage': {
+              'status': 'PASS',
+              'reason': 'Storage data gathered (controllers enumerated)',
+              'http_status': storage_observed.storage_collection.http_status,
+              'controllers_count': (storage_observed.storage_collection.controller_uris | default([]) | length),
+              'controllers_detail_ok': (stor_ctrl_ok | default(0)),
+              'controllers_detail_fail': (stor_ctrl_fail | default(0)),
+              'volumes_collection_uris_count': (storage_observed.volume_collection_uris | default([]) | length),
+              'drive_uris_count': (storage_observed.drive_uris | default([]) | length)
+            }
+          }
+        }, recursive=True)
+      }}
+  when:
+    - baremetal_oob_can_query_redfish | default(false) | bool
+    - (storage_observed.storage_collection.http_status | default('n/a') | string) == '200'
+    - (storage_observed.storage_collection.controller_uris | default([]) | length) > 0
+    - (stor_ctrl_ok | default(0) | int) > 0
+
+- name: Storage Gather - Debug summary
+  ansible.builtin.debug:
+    msg:
+      - "Storage gather:"
+      - "  Host                  : {{ inventory_hostname }}"
+      - "  Status                : {{ baremetal_oob_result.requirements.storage.status | default('UNKNOWN') }}"
+      - "  Reason                : {{ baremetal_oob_result.requirements.storage.reason | default('') }}"
+      - "  HTTP status            : {{ baremetal_oob_result.requirements.storage.http_status | default('n/a') }}"
+      - "  Controllers discovered : {{ baremetal_oob_result.requirements.storage.controllers_count | default('n/a') }}"
+      - "  Controllers detail OK  : {{ baremetal_oob_result.requirements.storage.controllers_detail_ok | default('n/a') }}"
+      - "  Volumes URIs count     : {{ baremetal_oob_result.requirements.storage.volumes_collection_uris_count | default('n/a') }}"
+      - "  Drives URIs count      : {{ baremetal_oob_result.requirements.storage.drive_uris_count | default('n/a') }}"

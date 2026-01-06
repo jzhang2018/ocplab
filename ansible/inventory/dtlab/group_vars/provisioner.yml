@@ -18,6 +18,7 @@ pip_packages:
   - openapi-schema-validator
   - "docker<6.0.0,>=5.0.0"   # Using old Docker SDK for Python (used by community.docker 3.4.11)
   - cryptography
+  - jmespath
 
 # runtime vars
 java8_home: /usr/lib/jvm/java-1.8.0-openjdk

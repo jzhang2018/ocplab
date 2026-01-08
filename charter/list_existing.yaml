@@ -1,0 +1,21 @@
+
+---
+- name: Get list of VMs from OpenShift cluster
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Load kubeconfig
+      set_fact:
+        kubeconfig_path: "~/kubeconfig.yaml"
+
+    - name: Retrieve VirtualMachines from all namespaces
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        api_version: kubevirt.io/v1
+        kind: VirtualMachine
+      register: vm_list
+
+    - name: Display VM names
+      ansible.builtin.debug:
+        msg: "{{ item.metadata.name }}"
+      loop: "{{ vm_list.resources }}"

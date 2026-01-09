@@ -1,21 +1,271 @@
 
 ---
-- name: Get list of VMs from OpenShift cluster
+- name: List KubeVirt VirtualMachines from OpenShift (refactored, fixed)
   hosts: localhost
   gather_facts: false
-  tasks:
-    - name: Load kubeconfig
-      set_fact:
-        kubeconfig_path: "~/kubeconfig.yaml"
 
-    - name: Retrieve VirtualMachines from all namespaces
+  # Ensure KUBECONFIG is absolute and inherited by all tasks
+  environment:
+    KUBECONFIG: >-
+      {{
+        (lookup('env','KUBECONFIG') | default('', true))
+        | ternary(
+            lookup('env','KUBECONFIG'),
+            (kubeconfig_path | expanduser)
+          )
+      }}
+
+  vars:
+    # Override with: -e kubeconfig_path=~/kubeconfig.yaml
+    kubeconfig_path: "~/kubeconfig.yaml"
+
+    # Optional: limit output to these namespaces. Leave empty for cluster-wide.
+    target_namespaces: []
+
+    # Sorting: 'ns_name' (default) or 'storage'
+    sort_by: "ns_name"
+
+    # Produce a CSV artifact in addition to the console table
+    produce_csv: true
+    csv_path: "./vm_inventory.csv"
+
+  tasks:
+    - name: Capture current epoch time (seconds)
+      ansible.builtin.set_fact:
+        now_epoch: "{{ lookup('pipe', 'date +%s') | int }}"
+
+    - name: Get VirtualMachines (cluster-wide)
       kubernetes.core.k8s_info:
-        kubeconfig: "{{ kubeconfig_path }}"
         api_version: kubevirt.io/v1
         kind: VirtualMachine
-      register: vm_list
+      register: vms
 
-    - name: Display VM names
+    - name: Get VirtualMachineInstances (cluster-wide)
+      kubernetes.core.k8s_info:
+        api_version: kubevirt.io/v1
+        kind: VirtualMachineInstance
+      register: vmis
+
+    - name: Get PersistentVolumeClaims (cluster-wide)
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: PersistentVolumeClaim
+      register: pvcs
+
+    - name: Get DataVolumes (CDI) (cluster-wide; ignored if CDI not present)
+      kubernetes.core.k8s_info:
+        api_version: cdi.kubevirt.io/v1beta1
+        kind: DataVolume
+      register: dvs
+      ignore_errors: yes
+
+    - name: Filter resources by target_namespaces if provided
+      ansible.builtin.set_fact:
+        vms_filtered: >-
+          {{
+            (vms.resources | default([]))
+            if (target_namespaces | length) == 0 else
+            (vms.resources | default([]) | selectattr('metadata.namespace','in', target_namespaces) | list)
+          }}
+        vmis_filtered: >-
+          {{
+            (vmis.resources | default([]))
+            if (target_namespaces | length) == 0 else
+            (vmis.resources | default([]) | selectattr('metadata.namespace','in', target_namespaces) | list)
+          }}
+        pvcs_filtered: >-
+          {{
+            (pvcs.resources | default([]))
+            if (target_namespaces | length) == 0 else
+            (pvcs.resources | default([]) | selectattr('metadata.namespace','in', target_namespaces) | list)
+          }}
+        dvs_filtered: >-
+          {{
+            (dvs.resources | default([]))
+            if (target_namespaces | length) == 0 else
+            (dvs.resources | default([]) | selectattr('metadata.namespace','in', target_namespaces) | list)
+          }}
+
+    - name: Index VMIs by "namespace/name"
+      ansible.builtin.set_fact:
+        vmi_index: "{{ vmi_index | default({}) | combine({ (item.metadata.namespace ~ '/' ~ item.metadata.name): item }) }}"
+      loop: "{{ vmis_filtered | default([]) }}"
+      loop_control:
+        label: "{{ item.metadata.namespace | default('') }}/{{ item.metadata.name | default('') }}"
+
+    - name: Index PVC capacities by "namespace/name" (e.g., 10Gi or 10240Mi)
+      ansible.builtin.set_fact:
+        pvc_index: "{{ pvc_index | default({}) | combine({ (item.metadata.namespace ~ '/' ~ item.metadata.name): (item.status.capacity.storage | default('0Gi')) }) }}"
+      loop: "{{ pvcs_filtered | default([]) }}"
+      loop_control:
+        label: "{{ item.metadata.namespace | default('') }}/{{ item.metadata.name | default('') }}"
+
+    - name: Index DataVolume requested sizes by "namespace/name" (e.g., 10Gi)
+      ansible.builtin.set_fact:
+        dv_index: "{{ dv_index | default({}) | combine({ (item.metadata.namespace ~ '/' ~ item.metadata.name): dv_capacity }) }}"
+      vars:
+        # Handle both modern 'spec.storage.resources.requests.storage' and older 'spec.pvc.resources.requests.storage'
+        dv_capacity: >-
+          {{
+            item.spec.storage.resources.requests.storage
+            | default(item.spec.pvc.resources.requests.storage | default('0Gi'))
+          }}
+      loop: "{{ dvs_filtered | default([]) }}"
+      loop_control:
+        label: "{{ item.metadata.namespace | default('') }}/{{ item.metadata.name | default('') }}"
+
+    # --- Epoch conversion: robust via GNU date parsing of ISO-8601 (per VM) ---
+    - name: Convert VM/VMI creation timestamps to epoch seconds (per VM)
+      ansible.builtin.shell: |
+        TS="{{ ts }}";
+        if [ -z "$TS" ]; then
+          echo 0
+        else
+          # Normalize: drop fractional seconds; convert trailing Z to +00:00
+          TS="$(printf '%s' "$TS" | sed -E 's/\.[0-9]+//; s/Z$/+00:00/')";
+          date -u -d "$TS" +%s || echo 0
+        fi
+      args:
+        executable: /bin/bash
+      vars:
+        # Prefer VMI creation time; fallback to VM creation time
+        ts: >-
+          {{
+            (
+              ( (vmi_index | default({}))[item.metadata.namespace ~ '/' ~ item.metadata.name] | default({}) ).metadata.creationTimestamp
+              | default(item.metadata.creationTimestamp | default(''))
+            )
+          }}
+      loop: "{{ vms_filtered | default([]) }}"
+      register: ts_epochs
+      changed_when: false
+
+    - name: Index creation epochs by ns/name
+      ansible.builtin.set_fact:
+        created_epoch_index: "{{ created_epoch_index|default({}) | combine({ (item.item.metadata.namespace ~ '/' ~ item.item.metadata.name): (item.stdout | int) }) }}"
+      loop: "{{ ts_epochs.results | default([]) }}"
+      loop_control:
+        label: "{{ item.item.metadata.namespace | default('') }}/{{ item.item.metadata.name | default('') }}"
+      when: item.stdout is defined
+
+    - name: Build base rows (ns/name, IP, vCPU, RAM Gi, claims, created_ts)
+      ansible.builtin.set_fact:
+        vm_rows: "{{ (vm_rows | default([])) + [ row ] }}"
+      vars:
+        ns: "{{ item.metadata.namespace | default('') }}"
+        vm_name: "{{ item.metadata.name | default('') }}"
+        ns_name: "{{ ns ~ '/' ~ vm_name }}"
+
+        # Lookup matching VMI (runtime state)
+        vmi_obj: "{{ (vmi_index | default({}))[ns_name] | default({}) }}"
+
+        # IP: first non-empty ipAddress from interfaces; fallback to status.ip; else 'n/a'
+        ip_candidates: "{{ vmi_obj.status.interfaces | default([]) | map(attribute='ipAddress') | list }}"
+        vm_ip: "{{ (ip_candidates | reject('equalto','') | list | first) | default(vmi_obj.status.ip | default('n/a')) }}"
+
+        # vCPU: sockets * cores * threads (defaults 1)
+        cpu: "{{ item.spec.template.spec.domain.cpu | default({}) }}"
+        vcpus: "{{ (cpu.sockets | default(1)) | int * (cpu.cores | default(1)) | int * (cpu.threads | default(1)) | int }}"
+
+        # RAM raw string, then normalize to Gi (float)
+        ram_raw: "{{ item.spec.template.spec.domain.resources.requests.memory
+                     | default(item.spec.template.spec.domain.memory.guest | default('0')) }}"
+        ram_num: "{{ ram_raw | regex_search('\\d+\\.?\\d*') | float(0) }}"
+        ram_gi: >-
+          {{
+            ram_num
+            *
+            (
+              (ram_raw | regex_search('Gi'))  and 1
+              or (ram_raw | regex_search('Mi')) and (1/1024.0)
+              or (ram_raw | regex_search('Ki')) and (1/(1024.0*1024.0))
+              or (ram_raw | regex_search('Ti')) and 1024.0
+              or 1.0
+            )
+          }}
+
+        # Attached PVC claim names
+        pvc_claims: >-
+          {{
+            item.spec.template.spec.volumes | default([])
+            | selectattr('persistentVolumeClaim','defined')
+            | map(attribute='persistentVolumeClaim.claimName')
+            | list
+          }}
+
+        # Attached DataVolume names (via volumes[].dataVolume.name)
+        dv_claims: >-
+          {{
+            item.spec.template.spec.volumes | default([])
+            | selectattr('dataVolume','defined')
+            | map(attribute='dataVolume.name')
+            | list
+          }}
+
+        created_ts: "{{ item.metadata.creationTimestamp }}"
+        
+        row: >-
+          {{
+            {
+              'ns': ns,
+              'name': vm_name,
+              'ns_name': ns_name,
+              'ip': vm_ip,
+              'vcpus': vcpus | int,
+              'ram_gi': ram_gi | float,
+              'pvc_claims': pvc_claims,
+              'dv_claims': dv_claims,
+              'created_ts': created_ts
+            }
+          }}
+      loop: "{{ vms_filtered | default([]) }}"
+      loop_control:
+        label: "{{ item.metadata.namespace | default('') }}/{{ item.metadata.name | default('') }}"
+
+    - name: Init vm_rows_enriched
+      ansible.builtin.set_fact:
+        vm_rows_enriched: []
+
+    - name: Enrich each row with total storage (Gi) and uptime (Xd Yh Zm)
+      ansible.builtin.set_fact:
+        vm_rows_enriched: "{{ vm_rows_enriched + [ enriched ] }}"
+      vars:
+        # Sum PVC capacities → Gi (numeric)
+        pvc_total_gi: >-
+          {%- set total = 0.0 -%}
+          {%- for c in (r.pvc_claims | default([])) -%}
+            {%- set cap = (pvc_index | default({})).get(r.ns ~ '/' ~ c, '0Gi') -%}
+            {%- set num = (cap | regex_search('\\d+\\.?\\d*') | float(0)) -%}
+            {%- if cap | regex_search('Gi$') -%}{%- set total = total + num -%}
+            {%- elif cap | regex_search('Mi$') -%}{%- set total = total + (num/1024.0) -%}
+            {%- elif cap | regex_search('Ki$') -%}{%- set total = total + (num/(1024.0*1024.0)) -%}
+            {%- elif cap | regex_search('Ti$') -%}{%- set total = total + (num*1024.0) -%}
+            {%- else -%}{%- set total = total + num -%}{%- endif -%}
+          {%- endfor -%}
+          {{ total }}
+
+        # Sum DataVolume requested sizes → Gi (numeric)
+        dv_total_gi: >-
+          {%- set total = 0.0 -%}
+          {%- for d in (r.dv_claims | default([])) -%}
+            {%- set cap = (dv_index | default({})).get(r.ns ~ '/' ~ d, '0Gi') -%}
+            {%- set num = (cap | regex_search('\\d+\\.?\\d*') | float(0)) -%}
+            {%- if cap | regex_search('Gi$') -%}{%- set total = total + num -%}
+            {%- elif cap | regex_search('Mi$') -%}{%- set total = total + (num/1024.0) -%}
+            {%- elif cap | regex_search('Ki$') -%}{%- set total = total + (num/(1024.0*1024.0)) -%}
+            {%- elif cap | regex_search('Ti$') -%}{%- set total = total + (num*1024.0) -%}
+            {%- else -%}{%- set total = total + num -%}{%- endif -%}
+          {%- endfor -%}
+          {{ total }}
+
+        total_storage_gi_num: "{{ (pvc_total_gi | float) + (dv_total_gi | float) }}"
+
+        enriched: "{{ r | combine({ 'total_storage_gi': (total_storage_gi_num | float) }) }}"
+      loop: "{{ vm_rows | default([]) }}"
+      loop_control:
+        loop_var: r
+        label: "{{ r.ns_name if r.ns_name is defined else (r.ns ~ '/' ~ r.name) }}"
+
+    - name: Show VM details
       ansible.builtin.debug:
-        msg: "{{ item.metadata.name }}"
-      loop: "{{ vm_list.resources }}"
+        var: vm_rows

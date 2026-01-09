@@ -12,14 +12,14 @@
           apiVersion: kubevirt.io/v1
           kind: VirtualMachine
           metadata:
-            name: charter-rhel9-jz
+            name: charter-rhel9-aar2
             namespace: openshift-cnv
           spec:
             running: true
             template:
               metadata:
                 labels:
-                  kubevirt.io/domain: charter-rhel9-jz
+                  kubevirt.io/domain: charter-rhel9-aar2
               spec:
                 domain:
                   cpu:

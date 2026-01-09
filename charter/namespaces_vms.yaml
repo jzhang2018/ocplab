@@ -1,0 +1,20 @@
+---
+- name: List KubeVirt VirtualMachines from OpenShift
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Get VirtualMachines across all namespaces
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ lookup('env', 'KUBECONFIG') | default(kubeconfig_path, true) }}"
+        api_version: kubevirt.io/v1
+        kind: VirtualMachine
+      vars:
+        kubeconfig_path: "{{ kubeconfig_path | default('~/kubeconfig.yaml') }}"
+      register: vms
+
+    - name: Show VM names (concise loop label)
+      ansible.builtin.debug:
+        msg: "{{ item.metadata.namespace }} / {{ item.metadata.name }}"
+      loop: "{{ vms.resources | default([]) }}"
+      loop_control:
+        label: "{{ item.metadata.namespace }} / {{ item.metadata.name }}"

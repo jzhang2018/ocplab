@@ -6,7 +6,7 @@ set -euo pipefail
 # Bootstrap Ansible + Kubernetes/OpenShift prerequisites using uv
 # Creates a venv, installs packages, collections, and runs a smoke test
 # Usage:
-#   ./bootstrap-ansible-ocp.sh /path/to/kubeconfig.yaml
+#   ./bootstrap-ansible-ocp.sh ~/kubeconfig.yaml
 # ------------------------------------------------------------------------------
 
 KUBECONFIG_PATH="${1:-}"
@@ -46,7 +46,7 @@ uv --version || { echo "uv not found on PATH after install"; exit 1; }
 # 2) Create and activate venv
 # ------------------------------------------------------------------------------
 echo "==> Creating venv at ${VENV_DIR}"
-uv venv "${VENV_DIR}"
+uv venv "${VENV_DIR}" --clear
 
 # shellcheck disable=SC1090
 source "${VENV_DIR}/bin/activate"
@@ -87,7 +87,7 @@ ansible-galaxy collection list
 # ------------------------------------------------------------------------------
 # 5) Create smoke test playbook to list VMs (KubeVirt VirtualMachines)
 # ------------------------------------------------------------------------------
-PLAYBOOK_FILE="${WORKDIR}/list_vms.yml"
+PLAYBOOK_FILE="${WORKDIR}/namespaces_vms.yaml"
 echo "==> Writing smoke test playbook to ${PLAYBOOK_FILE}"
 
 cat > "${PLAYBOOK_FILE}" <<'YAML'
@@ -102,13 +102,15 @@ cat > "${PLAYBOOK_FILE}" <<'YAML'
         api_version: kubevirt.io/v1
         kind: VirtualMachine
       vars:
-        kubeconfig_path: "{{ kubeconfig_path | default('/path/to/kubeconfig.yaml') }}"
+        kubeconfig_path: "{{ kubeconfig_path | default('~/kubeconfig.yaml') }}"
       register: vms
 
-    - name: Show VM names
+    - name: Show VM names (concise loop label)
       ansible.builtin.debug:
         msg: "{{ item.metadata.namespace }} / {{ item.metadata.name }}"
       loop: "{{ vms.resources | default([]) }}"
+      loop_control:
+        label: "{{ item.metadata.namespace }} / {{ item.metadata.name }}"
 YAML
 
 # ------------------------------------------------------------------------------
@@ -120,3 +122,11 @@ ansible-playbook "${PLAYBOOK_FILE}" -e "kubeconfig_path=${KUBECONFIG_PATH}"
 
 echo "==> Done."
 ``
+ALINE="alias venv='source .venv/bin/activate'"
+CONF_FILE="$([ -n "${ZSH_VERSION-}" ] && printf %s ~/.zshrc || printf %s ~/.bashrc)"
+grep -qxF "$ALINE" "$CONF_FILE" || { tail -c1 "$CONF_FILE" | read -r _ || echo >> "$CONF_FILE"; echo "$ALINE" >> "$CONF_FILE"; }
+. "$CONF_FILE"
+
+echo "To activate your environment, without rerunning this script, run:"
+echo "bash" then press Enter -- only first time to establish alias.
+echo "venv" then press Enter

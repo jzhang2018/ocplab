@@ -1,0 +1,14 @@
+kubeconfig: "~/kubeconfig.yaml"
+vm_namespace: automation-test
+vm_domain: charter
+vm_name_prefix: charter-rhel9
+vm_cores: 4
+vm_ram: 12
+vm_random_suffix: "{{ 10000 | random + 10000 }}"
+pv1_size: "30Gi"
+pv2_size: "48Gi"
+pv1_name: "{{ vm_name }}-data1"
+pv2_name: "{{ vm_name }}-data2"
+storage_class: "lvms-vg1"
+vm_name: "{{ vm_name_prefix ~ '-' ~ vm_random_suffix }}"
+vm_image: registry.redhat.io/rhel9/rhel-guest-image:latest

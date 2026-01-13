@@ -1,0 +1,38 @@
+
+- name: Normalize numeric inputs
+  ansible.builtin.set_fact:
+    vm_cores: "{{ vm_cores | int }}"
+    vm_ram: "{{ vm_ram | int }}"
+
+
+- name: Run vmaas role (tasks/main.yaml) to establish storage
+  ansible.builtin.include_role:
+    name: vmaas
+    tasks_from: main.yaml
+
+- name: Create VirtualMachine resource
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: kubevirt.io/v1
+      kind: VirtualMachine
+      metadata:
+        name: "{{ vm_name }}"
+        namespace: "{{ vm_namespace }}"
+      spec:
+        running: true
+        template:
+          metadata:
+            labels:
+              kubevirt.io/domain: "{{ vm_domain }}"
+          spec:
+            domain:
+              cpu:
+                cores: "{{ vm_cores }}"
+              resources:
+                requests:
+                  memory: "{{ (vm_ram | int) ~ 'Gi' }}"
+              devices:
+                disks: "{{ vm_device_disks }}"
+            volumes: "{{ vm_volumes }}"

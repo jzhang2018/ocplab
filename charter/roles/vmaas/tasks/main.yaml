@@ -1,0 +1,39 @@
+- name: Build unified storage collection (drives both disks and volumes)
+  ansible.builtin.set_fact:
+    vm_storage:
+      - disk:
+          name: rootdisk
+          disk:
+            bus: virtio
+        volume:
+          name: rootdisk
+          containerDisk:
+            image: "{{ vm_image }}"
+      - disk:
+          name: cloudinitdisk
+          disk:
+            bus: virtio
+        volume:
+          name: cloudinitdisk
+          cloudInitNoCloud:
+            userData: |-
+              #cloud-config
+              user: cloud-user
+              password: redhat
+              chpasswd:
+                expire: false
+
+# work in progress
+# - name: Append DataVolumes to storage collection
+#   ansible.builtin.set_fact:
+#     vm_storage: "{{ vm_storage + [ {
+#       'disk':   { 'name': item.name, 'disk': { 'bus': 'virtio' } },
+#       'volume': { 'name': item.name, 'dataVolume': { 'name': item.name } }
+#       } ] }}"
+#   loop: "{{ datavolumes }}"
+
+
+- name: Derive device disks and volumes from storage collection
+  ansible.builtin.set_fact:
+    vm_device_disks: "{{ vm_storage | map(attribute='disk') | list }}"
+    vm_volumes: "{{ vm_storage | map(attribute='volume') | list }}"

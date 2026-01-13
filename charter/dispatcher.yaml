@@ -1,0 +1,45 @@
+# sample run parameters:
+# ansible-playbook dispatcher.yaml -e '{"request_type":"create_new_rhel","vm_cores":2,"vm_ram":4,"vm_name":"charter-rhel9-demo2"}'
+
+---
+- name: Routes incoming requests to proper playbooks
+  hosts: localhost
+  gather_facts: false
+  # vars_files:
+  #   - vars.yaml
+  tasks:
+    - name: Output kubeconfig 
+      ansible.builtin.debug: 
+        msg: "{{ kubeconfig }}"
+    # - name: Parse payload JSON if string
+    #   set_fact:
+    #     payload: "{{ payload | from_json | default(payload) }}"
+
+    # - name: Set facts pulled from hostvars
+    #   set_fact:
+    #     "{{ item.key }}": "{{ item.value }}"
+    #   loop: "{{ hostvars.localhost.payload_dict | dict2items }}"
+    #   when : "{{ item.key not in vars }}"
+
+    - name: Include tasks based on request type
+      ansible.builtin.include_tasks: "tasks/{{ request_type }}.yaml"
+    # - name: Add Windows host to inventory
+    #   ansible.builtin.add_host:
+    #     name: "{{ payload.dict.target_host }}"
+    #     groups: "windows"
+    #     ansible_host: "{{ payload.dict.target_host }}"
+    #     ansible_port: 5985
+    #   when: "{{ 'windows' in payload.dict.target_os }}"
+
+    # - name: Add Linux host to inventory
+    #   ansible.builtin.add_host:
+    #     name: "{{ payload.dict.target_host }}"
+    #     groups: "linux"
+    #     ansible_host: "{{ payload.dict.target_host }}"
+    #     ansible_port: 22
+    #   when: "{{ 'linux' in payload.dict.target_os }}"
+
+    # - name: Set execution group
+    #   set_fact:
+    #     execution_group: "{{ 'windows' if 'windows' in payload.dict.target_os else 'linux' }}"
+

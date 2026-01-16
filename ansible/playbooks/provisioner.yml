@@ -1,4 +1,4 @@
-# playbooks/install-pre-req.yml
+# playbooks/provisioner.yml
 
 ---
 - name: Install dependencies on provisioner

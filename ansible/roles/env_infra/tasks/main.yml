@@ -10,16 +10,30 @@
         | combine({'checks': {}, 'blockers': [], 'overall': 'UNKNOWN'}, recursive=True)
       }}
 
-- name: env_infra | Run cpapi_dns_reso
-  ansible.builtin.include_tasks: "cpapi_dns_reso/main.yml"
+- name: env_infra | Run dns_reso
+  ansible.builtin.include_tasks: "dns_reso/main.yml"
 
-- name: env_infra | Set overall readiness
+# TODO - OTHER TASKS ADD HERE
+
+- name: env_infra | Set overall readiness (NOT_READY > REVIEW > READY)
   ansible.builtin.set_fact:
     env_infra_result: >-
       {{
         env_infra_result
         | combine({
-            'overall': ('NOT_READY' if (env_infra_result.blockers | default([]) | length) > 0 else 'READY')
+            'overall': (
+              'NOT_READY'
+              if ((env_infra_result.blockers | default([])) | length) > 0
+              else (
+                'REVIEW'
+                if (
+                  (env_infra_result.checks | default({}) | dict2items
+                   | selectattr('value.status', 'equalto', 'REVIEW')
+                   | list | length) > 0
+                )
+                else 'READY'
+              )
+            )
           }, recursive=True)
       }}
 

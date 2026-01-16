@@ -1,10 +1,11 @@
 # Run in python virtual environment (alias: py312)
 
 # install collections under ansible directory
-ansible-galaxy collection install -r requirements.yml --ignore-certs
+<!-- ansible-galaxy collection install -r requirements.yml --ignore-certs  -->
+ansible-galaxy collection install -r requirements.yml -p ~/.ansible/collections --force --ignore-certs
 
-# install pre-requisites under ansible directory
-ansible-playbook -i inventory/dtlab/hosts.yml playbooks/install_prereq.yml
+# setup provisioner under ansible directory
+ansible-playbook -i inventory/dtlab/hosts.yml playbooks/provisioner.yml
 
 # install artifactory under ansible directory
 # ansible-playbook -i inventory/dtlab/hosts.yml playbooks/install-artifactory.yml

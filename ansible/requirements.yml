@@ -1,9 +1,11 @@
 # requirements.yml
+
 collections:
   - name: community.general
-    version: ">=12.0.1" # includes community.redfish module
-    
+    version: ">=12.2.0" # includes redfish (12.1.0), dig (12.2.0) modules
+
   - name: dellemc.openmanage
-    version: ">=10.0.1"
-        
+    version: ">=10.0.1"   
+
   - name: ansible.utils
+

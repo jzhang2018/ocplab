@@ -1,0 +1,28 @@
+---
+# roles/env_infra/tasks/main.yml
+# Orchestrator
+
+- name: env_infra | Initialize env_infra_result
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result | default({})
+        | combine({'checks': {}, 'blockers': [], 'overall': 'UNKNOWN'}, recursive=True)
+      }}
+
+- name: env_infra | Run cpapi_dns_reso
+  ansible.builtin.include_tasks: "cpapi_dns_reso/main.yml"
+
+- name: env_infra | Set overall readiness
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result
+        | combine({
+            'overall': ('NOT_READY' if (env_infra_result.blockers | default([]) | length) > 0 else 'READY')
+          }, recursive=True)
+      }}
+
+- name: env_infra | Show summary
+  ansible.builtin.debug:
+    var: env_infra_result

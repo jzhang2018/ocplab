@@ -1,0 +1,99 @@
+---
+# ENV INFRA - cpapi_dns_reso
+# Purpose:
+#   Verify that a DNS name is resolvable from the hosts (nodes, provisioner)
+#   using the system resolver (NSS).
+#   - DNS name exists
+#   - DNS server is configued on the target
+#
+#   TODO: expected VIP check
+
+# ---------------------------
+# Input: test using www.google.com
+# ---------------------------
+- name: cpapi_dns_reso | Set inputs
+  ansible.builtin.set_fact:
+    cpapi_dns_reso_fqdn: "{{ env_infra_cpapi_dns_reso.fqdn | default('www.google.com') }}"
+
+# ---------------------------
+# DNS resolution with Name Service Switch (NSS) 
+# getent module
+# command line example: getent hosts www.google.com
+# ---------------------------
+- name: cpapi_dns_reso | Resolve DNS via getent (hosts DB) on controller
+  ansible.builtin.getent:
+    database: hosts
+    key: "{{ cpapi_dns_reso_fqdn }}"
+  register: cpapi_dns_reso_getent
+  delegate_to: localhost
+  run_once: true
+  failed_when: false
+  changed_when: false
+
+# ---------------------------
+# PASS / FAIL decision
+# ---------------------------
+- name: cpapi_dns_reso | Determine PASS or FAIL
+  ansible.builtin.set_fact:
+    cpapi_dns_reso_ok: >-
+      {{
+        cpapi_dns_reso_getent.ansible_facts is defined
+        and cpapi_dns_reso_getent.ansible_facts.getent_hosts is defined
+        and (cpapi_dns_reso_getent.ansible_facts.getent_hosts | length) > 0
+      }}
+  run_once: true
+
+# ---------------------------
+# Result object
+# ---------------------------
+- name: cpapi_dns_reso | Build result object
+  ansible.builtin.set_fact:
+    cpapi_dns_reso_result:
+      id: cpapi_dns_reso
+      status: "{{ 'PASS' if cpapi_dns_reso_ok else 'FAIL' }}"
+      message: >-
+        {{
+          'DNS resolved ' ~ cpapi_dns_reso_fqdn
+          if cpapi_dns_reso_ok
+          else 'DNS did not resolve ' ~ cpapi_dns_reso_fqdn
+        }}
+      details:
+        fqdn: "{{ cpapi_dns_reso_fqdn }}"
+        resolver: "getent hosts (controller)"
+  run_once: true
+
+# ---------------------------
+# Publish into env_infra_result
+# ---------------------------
+- name: cpapi_dns_reso | Publish result
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result | default({
+          'checks': {},
+          'blockers': [],
+          'overall': 'UNKNOWN'
+        })
+        | combine({
+            'checks': (env_infra_result.checks | default({}))
+              | combine({'cpapi_dns_reso': cpapi_dns_reso_result}, recursive=True)
+          }, recursive=True)
+      }}
+  run_once: true
+
+# ---------------------------
+# Mark blocker on FAIL
+# ---------------------------
+- name: cpapi_dns_reso | Add blocker if FAIL
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result
+        | combine({
+            'blockers': (env_infra_result.blockers | default([])) + ['cpapi_dns_reso']
+          }, recursive=True)
+      }}
+  when:
+    - cpapi_dns_reso_result.status == 'FAIL'
+    - (env_infra_cpapi_dns_reso.blocking | default(true)) | bool
+  run_once: true

@@ -1,0 +1,50 @@
+
+---
+
+- name: Create RHEL9 VM on OpenShift Virtualization
+  hosts: provisioner
+  gather_facts: false
+  tasks:
+    - name: Create VirtualMachine resource
+      kubernetes.core.k8s:
+        kubeconfig: "~/kubeconfig.yaml"   # Or rely on $KUBECONFIG
+        state: present
+        definition:
+          apiVersion: kubevirt.io/v1
+          kind: VirtualMachine
+          metadata:
+            name: charter-rhel9-jz01
+            namespace: openshift-cnv
+          spec:
+            running: true
+            template:
+              metadata:
+                labels:
+                  kubevirt.io/domain: charter-rhel9-jz01
+              spec:
+                domain:
+                  cpu:
+                    cores: 2
+                  resources:
+                    requests:
+                      memory: 4Gi
+                  devices:
+                    disks:
+                      - name: rootdisk
+                        disk:
+                          bus: virtio
+                      - name: cloudinitdisk
+                        disk:
+                          bus: virtio                      
+                volumes:
+                  - name: rootdisk
+                    containerDisk:
+                      image: "registry.redhat.io/rhel9/rhel-guest-image:latest"
+                  - name: cloudinitdisk
+                    cloudInitNoCloud:
+                      userData: |-
+                        #cloud-config
+                        user: cloud-user
+                        password: redhat
+                        chpasswd:
+                          expire: false

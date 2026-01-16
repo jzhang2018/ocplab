@@ -1,0 +1,12 @@
+---
+
+- name: Environment Infrastructure Pre-requisites Verification
+  hosts: provisioner
+  gather_facts: true
+  roles:
+    - role: roles/env_infra
+      vars:
+        env_infra_cpapi_dns_reso:
+          # expected_vip: "10.10.10.50"   # optional
+          fqdn: "www.google.com"  # "api.ck8s.prod.example.com"
+          blocking: true   

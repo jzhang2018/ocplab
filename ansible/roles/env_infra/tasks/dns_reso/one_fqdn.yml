@@ -1,10 +1,11 @@
-# roles/env_infra/tasks/dns_reso/one_fqdn.yml
 ---
-# Inputs:
-# - fqdn (loop_var from include_tasks)
-# - _dns_reso_servers (from dns_reso/main.yml)
-# Updates:
-# - dns_reso_result (aggregated)
+# roles/env_infra/tasks/dns_reso/one_fqdn.yml
+# Inputs from parent:
+# - fqdn
+# - _dns_servers
+# Working vars to update:
+# - _dns_items (list)
+# - _dns_overall (PASS/REVIEW/FAIL)
 
 - name: dns_reso | NSS resolve (getent hosts) for {{ fqdn }}
   ansible.builtin.getent:
@@ -29,17 +30,19 @@
     dig_server: ""
   when:
     - not nss_ok
-    - _dns_reso_servers | length > 0
+    - _dns_servers | length > 0
 
 - name: dns_reso | dig lookup loop for {{ fqdn }}
   ansible.builtin.set_fact:
     dig_ok: "{{ (lookup('community.general.dig', fqdn, server=item) | default([])) | length > 0 }}"
     dig_server: "{{ item }}"
-  loop: "{{ _dns_reso_servers }}"
+  loop: "{{ _dns_servers }}"
   when:
     - not nss_ok
-    - _dns_reso_servers | length > 0
+    - _dns_servers | length > 0
     - not dig_ok
+  failed_when: false
+  changed_when: false
 
 - name: dns_reso | Decide item status for {{ fqdn }}
   ansible.builtin.set_fact:
@@ -49,28 +52,29 @@
         ('REVIEW' if (dig_ok | default(false)) else 'FAIL')
       }}
 
-- name: dns_reso | Append item + update overall status for {{ fqdn }}
+- name: dns_reso | Append item for {{ fqdn }}
   ansible.builtin.set_fact:
-    dns_reso_result: >-
+    _dns_items: >-
       {{
-        dns_reso_result
-        | combine({
-            'status': (
-              'FAIL' if (dns_reso_result['status'] == 'FAIL' or item_status == 'FAIL')
-              else ('REVIEW' if (dns_reso_result['status'] == 'REVIEW' or item_status == 'REVIEW')
-                    else 'PASS')
-            ),
-            'details': dns_reso_result['details'] | combine({
-              'items': ((dns_reso_result['details']['items'] | default([])) + [
-                {
-                  'fqdn': fqdn,
-                  'status': item_status,
-                  'nss_ok': nss_ok,
-                  'dig_ran': (not nss_ok) and (_dns_reso_servers | length > 0),
-                  'dig_ok': (dig_ok | default(false)),
-                  'dig_server': (dig_server | default(''))
-                }
-              ])
-            }, recursive=True)
-          }, recursive=True)
+        _dns_items + [{
+          'fqdn': fqdn,
+          'status': item_status,
+          'nss_ok': nss_ok,
+          'dig_ran': (not nss_ok) and (_dns_servers | length > 0),
+          'dig_ok': (dig_ok | default(false)),
+          'dig_server': (dig_server | default(''))
+        }]
+      }}
+
+- name: dns_reso | Update overall (worst-of) after {{ fqdn }}
+  ansible.builtin.set_fact:
+    _dns_overall: >-
+      {{
+        'FAIL'
+        if (_dns_overall == 'FAIL' or item_status == 'FAIL')
+        else (
+          'REVIEW'
+          if (_dns_overall == 'REVIEW' or item_status == 'REVIEW')
+          else 'PASS'
+        )
       }}

@@ -1,5 +1,5 @@
 ---
-# roles/env_infra/tasks/dns_reso/one_fqdn.yml
+# roles/env_infra/tasks/dns_reso/verify_fqdn.yml
 # Inputs from parent:
 # - fqdn
 # - _dns_servers
@@ -17,7 +17,7 @@
 
 - name: dns_reso | NSS ok? for {{ fqdn }}
   ansible.builtin.set_fact:
-    nss_ok: >-
+    _nss_ok: >-
       {{
         getent_out.ansible_facts is defined
         and getent_out.ansible_facts.getent_hosts is defined
@@ -26,30 +26,30 @@
 
 - name: dns_reso | Init dig evidence for {{ fqdn }}
   ansible.builtin.set_fact:
-    dig_ok: false
-    dig_server: ""
+    _dig_ok: false
+    _check_resultdig_server: ""
   when:
-    - not nss_ok
+    - not _nss_ok
     - _dns_servers | length > 0
 
 - name: dns_reso | dig lookup loop for {{ fqdn }}
   ansible.builtin.set_fact:
-    dig_ok: "{{ (lookup('community.general.dig', fqdn, server=item) | default([])) | length > 0 }}"
-    dig_server: "{{ item }}"
+    _dig_ok: "{{ (lookup('community.general.dig', fqdn, server=item) | default([])) | length > 0 }}"
+    _dig_server: "{{ item }}"
   loop: "{{ _dns_servers }}"
   when:
-    - not nss_ok
+    - not _nss_ok
     - _dns_servers | length > 0
-    - not dig_ok
+    - not _dig_ok
   failed_when: false
   changed_when: false
 
 - name: dns_reso | Decide item status for {{ fqdn }}
   ansible.builtin.set_fact:
-    item_status: >-
+    _item_status: >-
       {{
-        'PASS' if nss_ok else
-        ('REVIEW' if (dig_ok | default(false)) else 'FAIL')
+        'PASS' if _nss_ok else
+        ('REVIEW' if (_dig_ok | default(false)) else 'FAIL')
       }}
 
 - name: dns_reso | Append item for {{ fqdn }}
@@ -58,11 +58,11 @@
       {{
         _dns_items + [{
           'fqdn': fqdn,
-          'status': item_status,
-          'nss_ok': nss_ok,
-          'dig_ran': (not nss_ok) and (_dns_servers | length > 0),
-          'dig_ok': (dig_ok | default(false)),
-          'dig_server': (dig_server | default(''))
+          'status': _item_status,
+          'nss_ok': _nss_ok,
+          'dig_ran': (not _nss_ok) and (_dns_servers | length > 0),
+          'dig_ok': (_dig_ok | default(false)),
+          'dig_server': (_dig_server | default(''))
         }]
       }}
 
@@ -71,10 +71,10 @@
     _dns_overall: >-
       {{
         'FAIL'
-        if (_dns_overall == 'FAIL' or item_status == 'FAIL')
+        if (_dns_overall == 'FAIL' or _item_status == 'FAIL')
         else (
           'REVIEW'
-          if (_dns_overall == 'REVIEW' or item_status == 'REVIEW')
+          if (_dns_overall == 'REVIEW' or _item_status == 'REVIEW')
           else 'PASS'
         )
       }}

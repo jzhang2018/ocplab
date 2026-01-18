@@ -36,7 +36,6 @@
           'fqdn': '',
           'status': 'FAIL',
           'nss_ok': false,
-          # 'dig_ran': false,
           'dig_ok': false,
           'dig_server': '',
           'note': 'No FQDNs provided (dns_reso.fqdns or dns_reso.fqdn is required)'
@@ -44,8 +43,8 @@
       }}
   when: _dns_fqdns | length == 0
 
-- name: dns_reso | Process each FQDN
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/dns_reso/one_fqdn.yml"
+- name: dns_reso | Verify each FQDN
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/dns_reso/verify_fqdn.yml"
   loop: "{{ _dns_fqdns }}"
   loop_control:
     loop_var: fqdn

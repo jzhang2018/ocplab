@@ -71,26 +71,18 @@
         dns_servers: "{{ _dns_servers }}"
         items: "{{ _dns_items }}"
 
-- name: dns_reso | Publish into env_infra_result.checks
+- name: dns_reso | Publish result (+ blocker if needed)
   ansible.builtin.set_fact:
     env_infra_result: >-
       {{
         env_infra_result
         | combine({
             'checks': (env_infra_result['checks'] | default({}))
-              | combine({ _dns_id: _check_result }, recursive=True)
+              | combine({ _dns_id: _check_result }, recursive=True),
+            'blockers': (
+              (env_infra_result['blockers'] | default([])) +
+              ([_dns_id] if (_check_result.status == 'FAIL' and (_check_result.blocking | bool)) else [])
+            )
           }, recursive=True)
       }}
 
-- name: dns_reso | Add blocker if FAIL and blocking
-  ansible.builtin.set_fact:
-    env_infra_result: >-
-      {{
-        env_infra_result
-        | combine({
-            'blockers': (env_infra_result['blockers'] | default([])) + [_dns_id]
-          }, recursive=True)
-      }}
-  when:
-    - _check_result.status == 'FAIL'
-    - _check_result.blocking | bool

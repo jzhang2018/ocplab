@@ -1,108 +1,65 @@
+# roles/env_infra/tasks/dns_reso/main.yml
 ---
-# DNS readiness check (human-reviewed):
-# 1) getent hosts <fqdn>  (NSS)
-# 2) if getent fails, dig @<dns_server> <fqdn> (DNS-direct)
-#
-# Status:
-# - PASS   : getent succeeds
-# - REVIEW : getent fails but dig succeeds (record exists; resolver path issue)
-# - FAIL   : getent fails and dig fails/empty (or dig not possible)
+# Multi-FQDN + multi-DNS-server DNS readiness check (human-reviewed)
+# Per-FQDN:
+#   PASS   : getent ok
+#   REVIEW : getent fails but dig lookup succeeds on any dns_server
+#   FAIL   : getent fails and dig lookup fails/empty (or no dns_servers provided)
+# Overall: FAIL > REVIEW > PASS
 
-- name: dns_reso | Inputs
-  ansible.builtin.set_fact:
-    dns_reso_fqdn: "{{ dns_reso.fqdn }}"
-    dns_reso_dns_server: "{{ dns_reso.dns_server | default('') }}"
-    dns_reso_blocking: "{{ dns_reso.blocking | default(true) }}"
-
-- name: dns_reso | getent hosts (NSS)
-  ansible.builtin.getent:
-    database: hosts
-    key: "{{ dns_reso_fqdn }}"
-  register: dns_reso_getent
-  failed_when: false
-  changed_when: false
-
-- name: dns_reso | getent ok?
-  ansible.builtin.set_fact:
-    dns_reso_getent_ok: >-
-      {{
-        dns_reso_getent.ansible_facts is defined
-        and dns_reso_getent.ansible_facts.getent_hosts is defined
-        and (dns_reso_getent.ansible_facts.getent_hosts | length) > 0
-      }}
-
-# do a dig lookup when getent fails and dns server is provided
-- name: dns_reso | dig via lookup (plugin style)
-  ansible.builtin.set_fact:
-    dns_lookup_result: >-
-      {{
-        lookup(
-          'community.general.dig',
-          dns_reso_fqdn,
-          server=dns_reso_dns_server
-        )
-      }}
-  when:
-    - not dns_reso_getent_ok
-    - dns_reso_dns_server | length > 0
-  failed_when: false
-  changed_when: false
-
-- name: dns_reso | dig ok? (only meaningful if dig ran)
-  ansible.builtin.set_fact:
-    dns_reso_dig_ok: >-
-      {{
-        (dns_reso_dig is defined)
-        and (dns_reso_dig.answer is defined)
-        and (dns_reso_dig.answer | length > 0)
-      }}
-  when:
-    - not dns_reso_getent_ok
-    - dns_reso_dns_server | length > 0
-
-- name: dns_reso | Decide status (PASS/REVIEW/FAIL)
-  ansible.builtin.set_fact:
-    dns_reso_status: >-
-      {{
-        'PASS'
-        if dns_reso_getent_ok
-        else (
-          'REVIEW'
-          if (dns_reso_dig_ok | default(false))
-          else 'FAIL'
-        )
-      }}
-
-- name: dns_reso | Build result
+- name: dns_reso | Initialize result + inputs
   ansible.builtin.set_fact:
     dns_reso_result:
       id: "dns_reso"
-      status: "{{ dns_reso_status }}"
-      blocking: "{{ dns_reso_blocking }}"
-      message: >-
-        {{
-          'NSS resolved ' ~ dns_reso_fqdn
-          if dns_reso_status == 'PASS'
-          else (
-            'NSS did NOT resolve ' ~ dns_reso_fqdn ~ ' ; DNS record exists (dig succeeded) — review resolver config'
-            if dns_reso_status == 'REVIEW'
-            else (
-              'NSS did NOT resolve ' ~ dns_reso_fqdn
-              ~ (
-                ' ; dig @' ~ dns_reso_dns_server ~ ' failed/empty'
-                if (dns_reso_dns_server | length > 0)
-                else ' ; dig not run (dns_server not provided)'
+      status: "PASS"
+      blocking: "{{ dns_reso.blocking | default(true) }}"
+      message: ""
+      details:
+        fqdns: "{{ dns_reso.fqdns | default([dns_reso.fqdn | default('')]) }}"
+        dns_servers: "{{ dns_reso.dns_servers | default([dns_reso.dns_server | default('')]) }}"
+        items: []
+
+- name: dns_reso | Normalize lists
+  ansible.builtin.set_fact:
+    _dns_reso_fqdns: "{{ dns_reso_result.details.fqdns | map('trim') | reject('equalto','') | list }}"
+    _dns_reso_servers: "{{ dns_reso_result.details.dns_servers | map('trim') | reject('equalto','') | list }}"
+
+- name: dns_reso | Fail fast if no FQDNs provided
+  ansible.builtin.set_fact:
+    dns_reso_result: >-
+      {{
+        dns_reso_result
+        | combine({
+            'status': 'FAIL',
+            'message': 'No FQDNs provided (dns_reso.fqdns or dns_reso.fqdn is required)'
+          }, recursive=True)
+      }}
+  when: _dns_reso_fqdns | length == 0
+
+- name: dns_reso | Process each FQDN
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/dns_reso/one_fqdn.yml"
+  loop: "{{ _dns_reso_fqdns }}"
+  loop_control:
+    loop_var: fqdn
+  when: _dns_reso_fqdns | length > 0
+
+- name: dns_reso | Final message
+  ansible.builtin.set_fact:
+    dns_reso_result: >-
+      {{
+        dns_reso_result
+        | combine({
+            'message': (
+              'All FQDNs resolved via NSS'
+              if dns_reso_result.status == 'PASS'
+              else (
+                'Some FQDNs need review (NSS failed but DNS record exists)'
+                if dns_reso_result.status == 'REVIEW'
+                else 'One or more FQDNs failed (NSS failed and DNS-direct failed/empty)'
               )
             )
-          )
-        }}
-      details:
-        fqdn: "{{ dns_reso_fqdn }}"
-        dns_server: "{{ dns_reso_dns_server }}"
-        nss_ok: "{{ dns_reso_getent_ok }}"
-        dig_ran: "{{ (not dns_reso_getent_ok) and (dns_reso_dns_server | length > 0) }}"
-        dig_ok: "{{ dns_reso_dig_ok | default(false) }}"
-  changed_when: false
+          }, recursive=True)
+      }}
 
 - name: dns_reso | Publish into env_infra_result
   ansible.builtin.set_fact:
@@ -115,7 +72,6 @@
           }, recursive=True)
       }}
 
-# Blockers: only FAIL blocks by default (REVIEW is non-blocking but visible)
 - name: dns_reso | Add blocker if FAIL and blocking
   ansible.builtin.set_fact:
     env_infra_result: >-

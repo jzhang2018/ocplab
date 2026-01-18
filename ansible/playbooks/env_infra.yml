@@ -6,8 +6,18 @@
   roles:
     - role: roles/env_infra
       vars: 
+        # dns_reso:
+        #   fqdn: "api.ck8s.prod.example.com"
+        #   # fqdn: "www.google.com"
+        #   dns_server: "10.60.21.221" # Google DNS: 8.8.8.8, 8.8.4.4
+        #   blocking: true
         dns_reso:
-          fqdn: "api.ck8s.prod.example.com"
-          # fqdn: "www.google.com"
-          dns_server: "10.60.21.221" # Google DNS: 8.8.8.8, 8.8.4.4
           blocking: true
+          fqdns:
+            # - "api.ck8s.prod.example.com"
+            # - "api.ocp.prod.example.com"
+            - "www.google.com"
+          dns_servers:
+            - "10.12.34.56" # fake dns
+            - "10.12.34.57" # fake dns
+

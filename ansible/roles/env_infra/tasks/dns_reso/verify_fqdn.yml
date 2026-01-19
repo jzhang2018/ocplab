@@ -8,7 +8,7 @@
 # - _dns_overall (PASS/REVIEW/FAIL)
 
 - name: dns_reso | NSS resolve (primitive getent) for {{ dns_fqdn }}
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/common/reso_fqdn.yml"
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/common/fqdn_getent.yml"
   vars:
     fqdn: "{{ dns_fqdn }}"
 

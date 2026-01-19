@@ -9,7 +9,7 @@
 # - _reg_overall (PASS/FAIL)
 
 - name: reg_reso | Resolve registry FQDN via NSS for {{ reg_fqdn }}
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/common/reso_fqdn.yml"
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/common/fqdn_getent.yml"
   vars:
     fqdn: "{{ reg_fqdn }}"
 

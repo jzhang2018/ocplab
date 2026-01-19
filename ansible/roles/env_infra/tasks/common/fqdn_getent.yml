@@ -1,5 +1,5 @@
 ---
-# roles/env_infra/tasks/common/reso_fqdn.yml
+# roles/env_infra/tasks/common/fqdn_getent.yml
 # Primitive: NSS resolve an FQDN using getent (no dig)
 #
 # Input:

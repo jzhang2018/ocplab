@@ -6,26 +6,47 @@
   roles:
     - role: roles/env_infra
       vars:
-        dns_reso:
-          blocking: true
-          fqdns:
-            # - "api.ck8s.prod.example.com"
-            - "api.ocp.prod.example.com"
-            - "www.google.com"
-          dns_servers:
-            - "10.12.34.56" # fake dns
-            - "10.12.34.57" # fake dns
+        # dns_reso:
+        #   blocking: true
+        #   fqdns:
+        #     # - "api.ck8s.prod.example.com"
+        #     - "api.ocp.prod.example.com"
+        #     - "www.google.com"
+        #   dns_servers:
+        #     - "10.12.34.56" # fake dns
+        #     - "10.12.34.57" # fake dns
 
-        reg_reso:
-          blocking: true
-          port: 443
-          # timeout: 3
-          registries:
-            - quay.io
-            - registry.redhat.io
-            # - registry.ocp-mirror.corp.example.com   # disconnected case
-            - docker.io
-            - registry-1.docker.io
-            - ghcr.io
-            - registry.k8s.io
+        # reg_reso:
+        #   blocking: true
+        #   port: 443
+        #   # timeout: 3
+        #   registries:
+        #     - quay.io
+        #     - registry.redhat.io
+        #     # - registry.ocp-mirror.corp.example.com   # disconnected case
+        #     - docker.io
+        #     - registry-1.docker.io
+        #     - ghcr.io
+        #     - registry.k8s.io
+
+        http_reso:
+          id: http_reso
+          blocking: false
+          endpoints:
+            - api.charmhub.io
+            - api.snapcraft.io
+            - get.helm.sh
+            - charts.longhorn.io/index.yaml
+
+        # http_reso:
+        #   id: http_reso
+        #   blocking: false
+        #   ok_statuses: [200, 301, 302, 401, 403]
+        #   endpoints:
+        #     - host: charts.longhorn.io
+        #       path: /index.yaml
+        #       ok_statuses: [200]
+        #     - host: api.charmhub.io
+        #       path: /v1/health
+        #       ok_statuses: [200, 404, 401]   # example if endpoint behavior varies
 

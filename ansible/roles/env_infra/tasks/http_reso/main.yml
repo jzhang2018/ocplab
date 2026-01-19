@@ -1,0 +1,103 @@
+---
+# roles/env_infra/tasks/http_reso/main.yml
+# Multi-endpoint HTTPS readiness check (DNS via NSS + TCP connect + HTTP response)
+#
+# Per-endpoint:
+#   PASS: DNS ok AND TCP ok AND HTTP ok
+#   FAIL: DNS fails OR TCP fails OR HTTP fails/unexpected
+# Overall: FAIL > PASS
+
+- name: http_reso | Normalize inputs
+  ansible.builtin.set_fact:
+    _http_id: "{{ http_reso.id | default('http_reso') }}"
+    _http_blocking: "{{ http_reso.blocking | default(false) }}"
+    _http_scheme: "{{ http_reso.scheme | default('https') }}"
+    _http_port: "{{ http_reso.port | default(443) }}"
+    _http_tcp_timeout: "{{ http_reso.tcp_timeout | default(3) }}"
+    _http_http_timeout: "{{ http_reso.http_timeout | default(5) }}"
+    _http_validate_certs: "{{ http_reso.validate_certs | default(false) }}"
+    _http_ok_statuses: "{{ http_reso.ok_statuses | default([200, 301, 302, 401, 403]) }}"
+    _http_items_in: "{{ http_reso.endpoints | default([http_reso.endpoint | default('')]) }}"
+
+- name: http_reso | Normalize endpoint list
+  ansible.builtin.set_fact:
+    _http_endpoints: >-
+      {{
+        _http_items_in
+        | map('trim') if (_http_items_in is string) else _http_items_in
+      }}
+  when: _http_items_in is string
+
+- name: http_reso | Init working state
+  ansible.builtin.set_fact:
+    _http_items: []
+    _http_overall: "PASS"
+
+- name: http_reso | Handle missing endpoints --> FAIL
+  ansible.builtin.set_fact:
+    _http_overall: "FAIL"
+    _http_items: >-
+      {{
+        _http_items + [{
+          'endpoint': '',
+          'status': 'FAIL',
+          'dns_ok': false,
+          'tcp_ok': false,
+          'http_ok': false,
+          'note': 'No endpoints provided (http_reso.endpoints or http_reso.endpoint is required)'
+        }]
+      }}
+  when: (_http_items_in | default([])) | length == 0
+
+- name: http_reso | Verify each endpoint
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/http_reso/verify_http.yml"
+  loop: "{{ _http_items_in }}"
+  loop_control:
+    loop_var: ep
+  when: (_http_items_in | default([])) | length > 0
+
+- name: http_reso | Build check result
+  ansible.builtin.set_fact:
+    _check_result:
+      id: "{{ _http_id }}"
+      status: "{{ _http_overall }}"
+      blocking: "{{ _http_blocking }}"
+      message: >-
+        {{
+          'All HTTP endpoints reachable (DNS + TCP + HTTP)'
+          if _http_overall == 'PASS'
+          else 'One or more HTTP endpoints failed (DNS/TCP/HTTP)'
+        }}
+      details:
+        scheme: "{{ _http_scheme }}"
+        port: "{{ _http_port }}"
+        tcp_timeout: "{{ _http_tcp_timeout }}"
+        http_timeout: "{{ _http_http_timeout }}"
+        validate_certs: "{{ _http_validate_certs }}"
+        ok_statuses: "{{ _http_ok_statuses }}"
+        endpoints: "{{ _http_items_in }}"
+        items: "{{ _http_items }}"
+
+- name: http_reso | Publish into env_infra_result.checks
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result
+        | combine({
+            'checks': (env_infra_result['checks'] | default({}))
+              | combine({ _http_id: _check_result }, recursive=True)
+          }, recursive=True)
+      }}
+
+- name: http_reso | Add blocker if FAIL and blocking
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result
+        | combine({
+            'blockers': (env_infra_result['blockers'] | default([])) + [_http_id]
+          }, recursive=True)
+      }}
+  when:
+    - _check_result.status == 'FAIL'
+    - _check_result.blocking | bool

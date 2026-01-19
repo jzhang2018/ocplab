@@ -1,0 +1,47 @@
+---
+# roles/env_infra/tasks/common/http_probe.yml
+# Primitive: HTTP(S) probe to a URL
+#
+# Inputs:
+# - http_url
+# - http_method (optional, default GET)
+# - http_timeout (optional, default 5)
+# - http_validate_certs (optional, default false)
+# - http_ok_statuses (optional, default [200, 301, 302, 401, 403])
+#
+# Output facts:
+# - _common_http_ok (bool)
+# - _common_http_status (int)
+# - _common_http_note (string)
+
+- name: common | http_probe | request {{ http_url }}
+  ansible.builtin.uri:
+    url: "{{ http_url }}"
+    method: "{{ http_method | default('GET') }}"
+    return_content: false
+    validate_certs: "{{ http_validate_certs | default(false) }}"
+    timeout: "{{ http_timeout | default(5) }}"
+    follow_redirects: all
+  register: http_out
+  failed_when: false
+  changed_when: false
+
+- name: common | http_probe | set http facts for {{ http_url }}
+  ansible.builtin.set_fact:
+    _common_http_status: "{{ http_out.status | default(0) | int }}"
+    _common_http_ok: >-
+      {{
+        (http_out.status | default(0) | int)
+        in (http_ok_statuses | default([200, 301, 302, 401, 403]))
+      }}
+    _common_http_note: >-
+      {{
+        ''
+        if (
+          (http_out.status | default(0) | int)
+          in (http_ok_statuses | default([200, 301, 302, 401, 403]))
+        )
+        else (
+          http_out.msg | default('HTTP probe failed or returned unexpected status')
+        )
+      }}

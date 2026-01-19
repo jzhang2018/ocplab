@@ -10,7 +10,7 @@
           blocking: true
           fqdns:
             # - "api.ck8s.prod.example.com"
-            # - "api.ocp.prod.example.com"
+            - "api.ocp.prod.example.com"
             - "www.google.com"
           dns_servers:
             - "10.12.34.56" # fake dns
@@ -27,5 +27,5 @@
             - docker.io
             - registry-1.docker.io
             - ghcr.io
-            - registry.k8s.io.9090
+            - registry.k8s.io
 

@@ -47,7 +47,7 @@
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/dns_reso/verify_fqdn.yml"
   loop: "{{ _dns_fqdns }}"
   loop_control:
-    loop_var: fqdn
+    loop_var: dns_fqdn
   when: _dns_fqdns | length > 0
 
 - name: dns_reso | Build check result

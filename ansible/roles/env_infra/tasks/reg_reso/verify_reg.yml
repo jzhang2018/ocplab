@@ -1,43 +1,34 @@
 ---
 # roles/env_infra/tasks/reg_reso/verify_reg.yml
-# Inputs:
+# Inputs from parent:
 # - reg_fqdn
 # - _reg_port
 # - _reg_timeout
-# Working vars:
-# - _reg_items
-# - _reg_overall
+# Working vars to update:
+# - _reg_items (list)
+# - _reg_overall (PASS/FAIL)
 
-- name: reg_reso | NSS resolve (getent hosts) for {{ reg_fqdn }}
-  ansible.builtin.getent:
-    database: hosts
-    key: "{{ reg_fqdn }}"
-  register: _getent_out
-  failed_when: false
-  changed_when: false
+- name: reg_reso | Resolve registry FQDN via NSS for {{ reg_fqdn }}
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/common/reso_fqdn.yml"
+  vars:
+    fqdn: "{{ reg_fqdn }}"
 
-- name: reg_reso | DNS ok? for {{ reg_fqdn }}
+- name: reg_reso | Copy common DNS facts for {{ reg_fqdn }}
   ansible.builtin.set_fact:
-    _dns_ok: >-
-      {{
-        _getent_out.ansible_facts is defined
-        and _getent_out.ansible_facts.getent_hosts is defined
-        and (_getent_out.ansible_facts.getent_hosts | length) > 0
-      }}
+    _dns_ok: "{{ _common_dns_ok | default(false) }}"
+    _dns_ips: "{{ _common_dns_ips | default([]) }}"
 
-- name: reg_reso | TCP reachability to {{ reg_fqdn }}:{{ _reg_port }}
-  ansible.builtin.wait_for:
-    host: "{{ reg_fqdn }}"
-    port: "{{ _reg_port }}"
-    timeout: "{{ _reg_timeout }} | default(30)) "
-  register: _tcp_probe
-  failed_when: false
-  changed_when: false
+- name: reg_reso | TCP probe {{ reg_fqdn }}:{{ _reg_port }}
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/common/tcp_probe.yml"
+  vars:
+    tcp_host: "{{ reg_fqdn }}"
+    tcp_port: "{{ _reg_port }}"
+    tcp_timeout: "{{ _reg_timeout }}"
   when: _dns_ok
 
-- name: reg_reso | TCP ok? for {{ reg_fqdn }}
+- name: reg_reso | Copy common TCP facts for {{ reg_fqdn }}
   ansible.builtin.set_fact:
-    _tcp_ok: "{{ (_tcp_probe is defined) and (not (_tcp_probe.failed | default(false))) }}"
+    _tcp_ok: "{{ _common_tcp_ok | default(false) }}"
   when: _dns_ok
 
 - name: reg_reso | Decide item status for {{ reg_fqdn }}
@@ -56,6 +47,7 @@
           'port': _reg_port,
           'status': _item_status,
           'dns_ok': _dns_ok,
+          'dns_ips': (_dns_ips | default([])),
           'tcp_ran': _dns_ok,
           'tcp_ok': (_tcp_ok | default(false)),
           'note': (

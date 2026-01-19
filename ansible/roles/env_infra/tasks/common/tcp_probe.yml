@@ -1,0 +1,16 @@
+---
+# roles/env_infra/tasks/common/tcp_probe.yml
+# Primitive: TCP connect probe
+
+- name: common | tcp_probe | tcp connect to {{ tcp_host }}:{{ tcp_port }}
+  ansible.builtin.wait_for:
+    host: "{{ tcp_host }}"
+    port: "{{ tcp_port }}"
+    timeout: "{{ tcp_timeout | default(30) }}"
+  register: tcp_probe_out
+  failed_when: false
+  changed_when: false
+
+- name: common | tcp_probe | set tcp facts for {{ tcp_host }}:{{ tcp_port }}
+  ansible.builtin.set_fact:
+    _common_tcp_ok: "{{ not (tcp_probe_out.failed | default(false)) }}"

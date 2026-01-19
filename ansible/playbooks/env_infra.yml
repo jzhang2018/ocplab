@@ -27,5 +27,5 @@
             - docker.io
             - registry-1.docker.io
             - ghcr.io
-            - registry.k8s.io
+            - registry.k8s.io.9090
 

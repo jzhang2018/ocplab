@@ -1,0 +1,90 @@
+---
+# roles/env_infra/tasks/reg_reso/main.yml
+# Multi-registry reachability check (DNS via NSS + TCP connect)
+#
+# Per-registry:
+#   PASS: NSS(getent) ok AND TCP connect ok
+#   FAIL: DNS fails OR TCP connect fails
+# Overall: FAIL > PASS
+
+- name: reg_reso | Normalize inputs
+  ansible.builtin.set_fact:
+    _reg_id: "{{ reg_reso.id | default('reg_reso') }}"
+    _reg_blocking: "{{ reg_reso.blocking | default(true) }}"
+    _reg_port: "{{ reg_reso.port | default(443) }}"
+    _reg_timeout: "{{ reg_reso.timeout | default(3) }}"
+    _reg_fqdns: >-
+      {{
+        (reg_reso.registries | default([reg_reso.registry | default('')]))
+        | map('trim') | reject('equalto','') | list
+      }}
+
+- name: reg_reso | Init working state
+  ansible.builtin.set_fact:
+    _reg_items: []
+    _reg_overall: "PASS"
+
+- name: reg_reso | Handle missing registries --> FAIL
+  ansible.builtin.set_fact:
+    _reg_overall: "FAIL"
+    _reg_items: >-
+      {{
+        _reg_items + [{
+          'registry': '',
+          'status': 'FAIL',
+          'dns_ok': false,
+          'tcp_ok': false,
+          'port': _reg_port,
+          'note': 'No registries provided (reg_reso.registries or reg_reso.registry is required)'
+        }]
+      }}
+  when: _reg_fqdns | length == 0
+
+- name: reg_reso | Verify each registry FQDN
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/reg_reso/verify_reg.yml"
+  loop: "{{ _reg_fqdns }}"
+  loop_control:
+    loop_var: reg_fqdn
+  when: _reg_fqdns | length > 0
+
+- name: reg_reso | Build check result
+  ansible.builtin.set_fact:
+    _check_result:
+      id: "{{ _reg_id }}"
+      status: "{{ _reg_overall }}"
+      blocking: "{{ _reg_blocking }}"
+      message: >-
+        {{
+          'All registries reachable (DNS + TCP)'
+          if _reg_overall == 'PASS'
+          else 'One or more registries are not reachable (DNS and/or TCP failed)'
+        }}
+      details:
+        registries: "{{ _reg_fqdns }}"
+        port: "{{ _reg_port }}"
+        timeout: "{{ _reg_timeout }}"
+        items: "{{ _reg_items }}"
+
+- name: reg_reso | Publish into env_infra_result.checks
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result
+        | combine({
+            'checks': (env_infra_result['checks'] | default({}))
+              | combine({ _reg_id: _check_result }, recursive=True)
+          }, recursive=True)
+      }}
+
+- name: reg_reso | Add blocker if FAIL and blocking
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result
+        | combine({
+            'blockers': (env_infra_result['blockers'] | default([])) + [_reg_id]
+          }, recursive=True)
+      }}
+  when:
+    - _check_result.status == 'FAIL'
+    - _check_result.blocking | bool

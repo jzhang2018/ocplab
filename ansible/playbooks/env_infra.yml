@@ -5,12 +5,7 @@
   gather_facts: true
   roles:
     - role: roles/env_infra
-      vars: 
-        # dns_reso:
-        #   fqdn: "api.ck8s.prod.example.com"
-        #   # fqdn: "www.google.com"
-        #   dns_server: "10.60.21.221" # Google DNS: 8.8.8.8, 8.8.4.4
-        #   blocking: true
+      vars:
         dns_reso:
           blocking: true
           fqdns:
@@ -20,4 +15,17 @@
           dns_servers:
             - "10.12.34.56" # fake dns
             - "10.12.34.57" # fake dns
+
+        reg_reso:
+          blocking: true
+          port: 443
+          # timeout: 3
+          registries:
+            - quay.io
+            - registry.redhat.io
+            # - registry.ocp-mirror.corp.example.com   # disconnected case
+            - docker.io
+            - registry-1.docker.io
+            - ghcr.io
+            - registry.k8s.io
 

@@ -12,6 +12,9 @@
 - name: env_infra | Run dns_reso
   ansible.builtin.include_tasks: "dns_reso/main.yml"
 
+- name: env_infra | Run reg_reso
+  ansible.builtin.include_tasks: "reg_reso/main.yml"
+
 - name: env_infra | Set overall readiness (NOT_READY > REVIEW > READY)
   ansible.builtin.set_fact:
     env_infra_result: >-

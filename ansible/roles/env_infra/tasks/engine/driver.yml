@@ -1,0 +1,26 @@
+---
+# roles/env_infra/tasks/engine/driver.yml
+# loop var: profile_id
+
+- name: "engine | Load profile {{ profile_id }}"
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/tasks/profiles/{{ profile_id }}.yml"
+    name: _profile_vars
+
+- name: "engine | Build merged profile {{ profile_id }}"
+  ansible.builtin.set_fact:
+    _profile: >-
+      {{
+        _profile_vars.env_infra_profile
+        | combine((env_infra_profile_specs[profile_id] | default({})), recursive=True)
+      }}
+
+- name: "engine | Resolve targets for {{ _profile.id }}"
+  ansible.builtin.set_fact:
+    _targets: "{{ _profile.spec.targets | default([]) }}"
+
+- name: "engine | Run profile engine for {{ _profile.id }}"
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/engine/run.yml"
+
+- name: "engine | Publish profile result for {{ _profile.id }}"
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/engine/record.yml"

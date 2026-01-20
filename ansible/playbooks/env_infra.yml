@@ -2,41 +2,49 @@
 
 - name: Environment Infrastructure Pre-requisites Verification
   hosts: provisioner
+  # hosts: ck8s_node
   gather_facts: true
   roles:
     - role: roles/env_infra
       vars:
-        # dns_reso:
-        #   blocking: true
-        #   fqdns:
-        #     # - "api.ck8s.prod.example.com"
-        #     - "api.ocp.prod.example.com"
-        #     - "www.google.com"
-        #   dns_servers:
-        #     - "10.12.34.56" # fake dns
-        #     - "10.12.34.57" # fake dns
+        env_infra_profiles: # selector, sequencial
+          - dns_reso
+
+        env_infra_profile_specs:
+          dns_reso:
+            blocking: true
+            spec:
+              dns_servers:
+                - "10.12.34.56"   # fake dns
+                - "10.12.34.57"   # fake dns
+              targets:
+                - name: ocp-api
+                  # fqdn: "api.ocp.prod.example.com"
+                  fqdn: "www.yahoo.com"
+                - name: google
+                  fqdn: "www.google.com"
 
         # reg_reso:
         #   blocking: true
         #   port: 443
         #   # timeout: 3
         #   registries:
-        #     - quay.io
-        #     - registry.redhat.io
-        #     # - registry.ocp-mirror.corp.example.com   # disconnected case
-        #     - docker.io
-        #     - registry-1.docker.io
-        #     - ghcr.io
-        #     - registry.k8s.io
+        #     # - quay.io
+        #     # - registry.redhat.io
+        #     # # - registry.ocp-mirror.corp.example.com   # disconnected case
+        #     # - docker.io
+        #     # - registry-1.docker.io
+        #     # - ghcr.io
+        #     # - registry.k8s.io
 
-        http_reso:
-          id: http_reso
-          blocking: false
-          endpoints:
-            - api.charmhub.io
-            - api.snapcraft.io
-            - get.helm.sh
-            - charts.longhorn.io/index.yaml
+        # http_reso:
+        #   id: http_reso
+        #   blocking: false
+        #   endpoints:
+        #     - api.charmhub.io
+        #     - api.snapcraft.io
+        #     - get.helm.sh
+        #     - charts.longhorn.io/index.yaml
 
         # http_reso:
         #   id: http_reso

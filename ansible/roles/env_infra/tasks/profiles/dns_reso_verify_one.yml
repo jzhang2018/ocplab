@@ -1,0 +1,100 @@
+---
+# roles/env_infra/tasks/profiles/dns_reso_verify_one.yml
+# dns_reso verifier for ONE target item (dns-specific semantics)
+#
+# Expected inputs:
+# - _profile        (dict)
+# - _item           (dict) must include fqdn
+# - _profile_id     (string) optional
+#
+# Output:
+# - _item_result (dict)
+
+- name: "{{ _profile_id | default(_profile.id | default('check')) }} | Read item inputs"
+  ansible.builtin.set_fact:
+    _fqdn: "{{ _item.fqdn | default('') | trim }}"
+
+- name: "{{ _profile_id | default(_profile.id | default('check')) }} | Guard: missing fqdn"
+  ansible.builtin.set_fact:
+    _item_result:
+      fqdn: "{{ _fqdn }}"
+      status: "FAIL"
+      nss_ok: false
+      nss_ips: []
+      dig_ran: false
+      dig_ok: false
+      dig_server: ""
+      note: "Missing fqdn in item"
+  when: _fqdn == ""
+
+- name: "{{ _profile_id | default(_profile.id | default('check')) }} | Resolve dns servers for {{ _fqdn }}"
+  ansible.builtin.set_fact:
+    _item_dns_servers: >-
+      {{
+        (_item.dns_servers
+          | default(_profile.spec.dns_servers | default([])))
+        | map('trim') | reject('equalto','') | list
+      }}
+  when: _fqdn != ""
+
+- name: "{{ _profile_id | default(_profile.id | default('check')) }} | NSS resolve (primitive getent) for {{ _fqdn }}"
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/fqdn_getent.yml"
+  vars:
+    fqdn: "{{ _fqdn }}"
+  when: _fqdn != ""
+
+- name: "{{ _profile_id | default(_profile.id | default('check')) }} | Map primitive outputs for {{ _fqdn }}"
+  ansible.builtin.set_fact:
+    _nss_ok: "{{ _common_dns_ok | bool }}"
+    _nss_ips: "{{ _common_dns_ips | default([]) }}"
+  when: _fqdn != ""
+
+- name: "{{ _profile_id | default(_profile.id | default('check')) }} | Init dig evidence for {{ _fqdn }}"
+  ansible.builtin.set_fact:
+    _dig_ok: false
+    _dig_server: ""
+  when:
+    - _fqdn != ""
+    - not _nss_ok
+    - _item_dns_servers | length > 0
+
+- name: "{{ _profile_id | default(_profile.id | default('check')) }} | dig lookup loop for {{ _fqdn }}"
+  ansible.builtin.set_fact:
+    _dig_result: "{{ lookup('community.general.dig', _fqdn, server=dns_server) }}"
+    _dig_ok: >-
+      {{
+        (_dig_result.rcode | default('')) == 'NOERROR'
+        and (_dig_result.answer | default([]) | length) > 0
+      }}
+    _dig_server: "{{ dns_server }}"
+  loop: "{{ _item_dns_servers }}"
+  loop_control:
+    loop_var: dns_server
+  when:
+    - _fqdn != ""
+    - not _nss_ok
+    - _item_dns_servers | length > 0
+    - not _dig_ok
+  failed_when: false
+  changed_when: false
+
+- name: "{{ _profile_id | default(_profile.id | default('check')) }} | Decide item status for {{ _fqdn }}"
+  ansible.builtin.set_fact:
+    _item_status: >-
+      {{
+        'PASS' if _nss_ok else
+        ('REVIEW' if (_dig_ok | default(false)) else 'FAIL')
+      }}
+  when: _fqdn != ""
+
+- name: "{{ _profile_id | default(_profile.id | default('check')) }} | Build item result for {{ _fqdn }}"
+  ansible.builtin.set_fact:
+    _item_result:
+      fqdn: "{{ _fqdn }}"
+      status: "{{ _item_status }}"
+      nss_ok: "{{ _nss_ok }}"
+      nss_ips: "{{ _nss_ips }}"
+      dig_ran: "{{ (not _nss_ok) and (_item_dns_servers | length > 0) }}"
+      dig_ok: "{{ (_dig_ok | default(false)) }}"
+      dig_server: "{{ (_dig_server | default('')) }}"
+  when: _fqdn != ""

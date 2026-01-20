@@ -1,0 +1,92 @@
+---
+# roles/env_infra/tasks/engine/run.yml
+# Generic engine runner (Option A):
+# - Engine does NOT reference dns_* vars.
+# - Engine loops over _targets (list of dicts).
+# - verify_one.yml is responsible for producing _item_result for each _item.
+# - Engine aggregates overall worst-of (FAIL > REVIEW > PASS), builds _check_result.
+#
+# Expected inputs (provided by orchestrator after loading + merging profile):
+# - _profile  (dict) required, at least:
+#     id: string
+#     blocking: bool (optional)
+#     title: string (optional)
+#     spec:
+#       targets: list[dict] (optional)
+#
+# Orchestrator should also set:
+# - _targets (list[dict])  # resolved targets to run (profile spec merged with overrides)
+#
+# Output:
+# - _check_result (dict)
+# - _items (list[dict])      # per-item results (for reporting)
+# - _overall (string)        # PASS/REVIEW/FAIL
+
+- name: "engine | Reset per-target result holder"
+  ansible.builtin.set_fact:
+    _item_result: {}
+
+- name: "engine | Init working state for {{ _profile.id }}"
+  ansible.builtin.set_fact:
+    _items: []
+    _overall: "PASS"
+
+- name: "engine | Guard: missing targets for {{ _profile.id }}"
+  ansible.builtin.set_fact:
+    _overall: "FAIL"
+    _items: >-
+      {{
+        _items + [{
+          'status': 'FAIL',
+          'note': 'No targets provided'
+        }]
+      }}
+  when: (_targets | default([])) | length == 0
+
+- name: "engine | Run targets for {{ _profile.id }}"
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/engine/run_one.yml"
+  vars:
+    _target: "{{ target_item }}"
+  loop: "{{ _targets }}"
+  loop_control:
+    loop_var: target_item
+    label: >-
+      {{
+        target_item.name
+          | default(target_item.fqdn
+          | default(target_item.ip
+          | default('target')))
+      }}
+  when: (_targets | default([])) | length > 0
+
+- name: "engine | Build check result for {{ _profile.id }}"
+  ansible.builtin.set_fact:
+    _check_result:
+      id: "{{ _profile.id }}"
+      status: "{{ _overall }}"
+      blocking: "{{ _profile.blocking | default(true) }}"
+      message: >-
+        {{
+          _profile.success_message
+          if _overall == 'PASS' and (_profile.success_message is defined)
+          else (
+            _profile.review_message
+            if _overall == 'REVIEW' and (_profile.review_message is defined)
+            else (
+              _profile.fail_message
+              if _overall == 'FAIL' and (_profile.fail_message is defined)
+              else (
+                'PASS'
+                if _overall == 'PASS'
+                else (
+                  'REVIEW'
+                  if _overall == 'REVIEW'
+                  else 'FAIL'
+                )
+              )
+            )
+          )
+        }}
+      details:
+        targets: "{{ _targets | default([]) }}"
+        items: "{{ _items | default([]) }}"

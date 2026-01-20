@@ -1,0 +1,34 @@
+---
+# roles/env_infra/tasks/engine/record.yml
+# Publish _check_result into env_infra_result.checks.<id>
+# Append to env_infra_result.blockers if FAIL and blocking
+#
+# Expected inputs:
+# - _check_result (dict) required, must include: id, status, blocking
+
+- name: "engine | Publish result into env_infra_result.checks.{{ _check_result.id }}"
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result
+        | combine({
+            'checks': (env_infra_result['checks'] | default({}))
+              | combine({ _check_result.id: _check_result }, recursive=True)
+          }, recursive=True)
+      }}
+
+- name: "engine | Append blocker if FAIL and blocking ({{ _check_result.id }})"
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result
+        | combine({
+            'blockers': (
+              (env_infra_result['blockers'] | default([])) +
+              ([_check_result.id]
+                if (_check_result.status == 'FAIL' and (_check_result.blocking | bool))
+                else [])
+            )
+          }, recursive=True)
+      }}
+  when: _check_result is defined

@@ -19,12 +19,13 @@
     _common_dns_ok: false
     _common_dns_ips: []
 
-- name: primitives | fqdn_getent | guard - missing fqdn
+- name: "primitives | fqdn_getent | Guard: missing fqdn"
   ansible.builtin.set_fact:
     _common_dns_ok: false
     _common_dns_ips: []
   when: (fqdn | default('') | trim) == ""
 
+# commandline: getent hosts xxx.yyy.zzz
 - name: primitives | fqdn_getent | getent hosts for {{ fqdn }}
   ansible.builtin.getent:
     database: hosts

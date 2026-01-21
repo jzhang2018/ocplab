@@ -28,7 +28,7 @@
     _items: "{{ (_items | default([])) + [_item_result] }}"
   when: _item_result is defined
 
-- name: "engine | Update overall (worst-of) for {{ _profile.id }}"
+- name: "engine | Update overall for {{ _profile.id }}"
   ansible.builtin.set_fact:
     _overall: >-
       {{

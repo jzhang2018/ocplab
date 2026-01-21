@@ -2,7 +2,7 @@
 # roles/env_infra/tasks/engine/driver.yml
 # loop var: profile_id
 
-- name: "engine | Load profile {{ profile_id }}"
+- name: "engine | Load metadata of profile {{ profile_id }}"
   ansible.builtin.include_vars:
     file: "{{ role_path }}/tasks/profiles/{{ profile_id }}.yml"
     name: _profile_vars

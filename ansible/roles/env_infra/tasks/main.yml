@@ -14,12 +14,12 @@
         | combine({'checks': {}, 'blockers': [], 'overall': 'UNKNOWN'}, recursive=True)
       }}
 
-# Default enabled profiles if none provided
-- name: env_infra | Resolve enabled profiles
+# Default profiles if none provided
+- name: env_infra | Default profiles if none provided
   ansible.builtin.set_fact:
     _env_infra_profiles: "{{ env_infra_profiles | default(['dns_reso']) }}"
 
-- name: env_infra | Run enabled profiles
+- name: env_infra | Run provided profiles
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/engine/driver.yml"
   loop: "{{ _env_infra_profiles }}"
   loop_control:

@@ -58,6 +58,8 @@
     - not _nss_ok
     - _item_dns_servers | length > 0
 
+# dig lookup is a plug-in
+# used only once in this use case so won't be in primitives
 - name: "{{ _profile_id | default(_profile.id | default('check')) }} | dig lookup loop for {{ _fqdn }}"
   ansible.builtin.set_fact:
     _dig_result: "{{ lookup('community.general.dig', _fqdn, server=dns_server) }}"

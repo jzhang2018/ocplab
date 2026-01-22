@@ -1,13 +1,10 @@
 ---
 env_infra_profile:
   id: dns_reso
-  title: "DNS resolution via NSS (getent)"
+  title: "DNS resolution via NSS (getent) and dig call"
   blocking: true
   spec:
-    dns_servers: []
-    targets: []   # universal and generic - a list of items this profile wants to iterate over
+    dns_servers: []   # profile-specific spec item
+    targets: []       # mandatory, default empty
   verifier: "profiles/dns_reso_verify_one.yml"
-  stack:
-    - primitive: fqdn_getent
-      args:
-        fqdn_key: fqdn
+

@@ -7,35 +7,33 @@
   roles:
     - role: roles/env_infra
       vars:
-        env_infra_profiles: # selector, sequencial
+        env_infra_profiles:       # profile selector, sequencial execution
           - dns_reso
+          # - reg_reso
 
-        env_infra_profile_specs:
+        env_infra_profile_defs:   # list of profiles' user inputs (definitions)
           dns_reso:
-            blocking: true
             spec:
               dns_servers:
                 - "10.12.34.56"   # fake dns
                 - "10.12.34.57"   # fake dns
               targets:
                 - name: ocp-api
-                  # fqdn: "api.ocp.prod.example.com"
-                  fqdn: "www.yahoo.com"
+                  fqdn: "api.ocp.prod.example.com"
+                  # fqdn: "www.yahoo.com"
                 - name: google
                   fqdn: "www.google.com"
 
-        # reg_reso:
-        #   blocking: true
-        #   port: 443
-        #   # timeout: 3
-        #   registries:
-        #     # - quay.io
-        #     # - registry.redhat.io
-        #     # # - registry.ocp-mirror.corp.example.com   # disconnected case
-        #     # - docker.io
-        #     # - registry-1.docker.io
-        #     # - ghcr.io
-        #     # - registry.k8s.io
+          # reg_reso:
+          #   blocking: true
+          #   spec:
+          #     port: 443
+          #     timeout: 10 # in sec
+          #     targets:
+          #       - name: quay
+          #         fqdn: quay.io
+          #       - name: internal-registry
+          #         fqdn: registry.ocp.prod.example.com
 
         # http_reso:
         #   id: http_reso

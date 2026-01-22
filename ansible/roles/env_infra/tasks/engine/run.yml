@@ -3,7 +3,7 @@
 # Generic engine runner (Option A):
 # - Engine does NOT reference dns_* vars.
 # - Engine loops over _targets (list of dicts).
-# - verify_one.yml is responsible for producing _item_result for each _item.
+# - verify_one.yml is responsible for producing _target_result for each _item.
 # - Engine aggregates overall worst-of (FAIL > REVIEW > PASS), builds _check_result.
 #
 # Expected inputs (provided by orchestrator after loading + merging profile):
@@ -19,24 +19,24 @@
 #
 # Output:
 # - _check_result (dict)
-# - _items (list[dict])      # per-item results (for reporting)
+# - _target_results (list[dict])      # per-item results (for reporting)
 # - _overall (string)        # PASS/REVIEW/FAIL
 
 - name: "engine | Reset per-target result holder"
   ansible.builtin.set_fact:
-    _item_result: {}
+    _target_result: {}
 
 - name: "engine | Init working state for {{ _profile.id }}"
   ansible.builtin.set_fact:
-    _items: []
+    _target_results: []
     _overall: "PASS"
 
 - name: "engine | Guard: missing targets for {{ _profile.id }}"
   ansible.builtin.set_fact:
     _overall: "FAIL"
-    _items: >-
+    _target_results: >-
       {{
-        _items + [{
+        _target_results + [{
           'status': 'FAIL',
           'note': 'No targets provided'
         }]
@@ -89,4 +89,4 @@
         }}
       details:
         targets: "{{ _targets | default([]) }}"
-        items: "{{ _items | default([]) }}"
+        items: "{{ _target_results | default([]) }}"

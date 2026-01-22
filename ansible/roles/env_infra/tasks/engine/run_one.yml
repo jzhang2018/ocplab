@@ -1,19 +1,18 @@
 ---
 # engine/run_one.yml
-# Run verify_one for ONE target, then collect into _items and update _overall.
+# Run verify_one for ONE target, then collect into _target_results and update _overall.
 #
 # Expected inputs:
 # - _profile   (dict)
-# - _target    (dict)
 # Working vars (must already exist):
-# - _items     (list)
+# - _target_results     (list)
 # - _overall   (PASS/REVIEW/FAIL)
 
 - name: "engine | Verify target for {{ _profile.id }}"
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/{{ _profile.verifier }}"
   vars:
     _profile_id: "{{ _profile.id }}"
-    _item: "{{ _target }}"
+    _spec: "{{ _profile.spec }}"
   when:
     - _profile.verifier is defined
     - (_profile.verifier | trim) != ""
@@ -25,19 +24,19 @@
 
 - name: "engine | Append item result for {{ _profile.id }}"
   ansible.builtin.set_fact:
-    _items: "{{ (_items | default([])) + [_item_result] }}"
-  when: _item_result is defined
+    _target_results: "{{ (_target_results | default([])) + [_target_result] }}"
+  when: _target_result is defined
 
 - name: "engine | Update overall for {{ _profile.id }}"
   ansible.builtin.set_fact:
     _overall: >-
       {{
         'FAIL'
-        if (_overall == 'FAIL' or _item_result.status == 'FAIL')
+        if (_overall == 'FAIL' or _target_result.status == 'FAIL')
         else (
           'REVIEW'
-          if (_overall == 'REVIEW' or _item_result.status == 'REVIEW')
+          if (_overall == 'REVIEW' or _target_result.status == 'REVIEW')
           else 'PASS'
         )
       }}
-  when: _item_result is defined
+  when: _target_result is defined

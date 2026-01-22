@@ -12,7 +12,7 @@
     _profile: >-
       {{
         _profile_vars.env_infra_profile
-        | combine((env_infra_profile_specs[profile_id] | default({})), recursive=True)
+        | combine((env_infra_profile_defs[profile_id] | default({})), recursive=True)
       }}
 
 - name: "engine | Resolve targets for {{ _profile.id }}"

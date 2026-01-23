@@ -1,5 +1,4 @@
 ---
-# roles/env_infra/tasks/profiles/dns_reso_verify_one.yml
 # dns_reso verifier for ONE target
 #
 # Expected inputs:
@@ -33,7 +32,9 @@
       {{
         (_target.dns_servers
           | default(_profile.spec.dns_servers | default([])))
-        | map('trim') | reject('equalto','') | list
+        | map('trim')
+        | reject('equalto','')
+        | list
       }}
   when: _fqdn != ""
 
@@ -41,12 +42,6 @@
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/fqdn_getent.yml"
   vars:
     fqdn: "{{ _fqdn }}"
-  when: _fqdn != ""
-
-- name: "{{ _profile_id | default(_profile.id | default('check')) }} | Map primitive outputs for {{ _fqdn }}"
-  ansible.builtin.set_fact:
-    _nss_ok: "{{ _common_dns_ok | bool }}"
-    _nss_ips: "{{ _common_dns_ips | default([]) }}"
   when: _fqdn != ""
 
 - name: "{{ _profile_id | default(_profile.id | default('check')) }} | Init dig evidence for {{ _fqdn }}"
@@ -58,13 +53,14 @@
     - not _nss_ok
     - _target_dns_servers | length > 0
 
+# Call dig lookup plugin when nss (getent) is not Ok
 - name: "{{ _profile_id | default(_profile.id | default('check')) }} | dig lookup loop for {{ _fqdn }}"
   ansible.builtin.set_fact:
     _dig_result: "{{ lookup('community.general.dig', _fqdn, server=dns_server) }}"
     _dig_ok: >-
       {{
         (_dig_result.rcode | default('')) == 'NOERROR'
-        and (_dig_result.answer | default([]) | length) > 0
+        and (_dig_result.answer | default([]) | length > 0)
       }}
     _dig_server: "{{ dns_server }}"
   loop: "{{ _target_dns_servers }}"
@@ -95,6 +91,6 @@
       nss_ok: "{{ _nss_ok }}"
       nss_ips: "{{ _nss_ips }}"
       dig_ran: "{{ (not _nss_ok) and (_target_dns_servers | length > 0) }}"
-      dig_ok: "{{ (_dig_ok | default(false)) }}"
-      dig_server: "{{ (_dig_server | default('')) }}"
+      dig_ok: "{{ _dig_ok | default(false) }}"
+      dig_server: "{{ _dig_server | default('') }}"
   when: _fqdn != ""

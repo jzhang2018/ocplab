@@ -1,31 +1,18 @@
----
 # roles/env_infra/tasks/primitives/fqdn_getent.yml
-# Primitive: NSS resolve an FQDN using getent (no dig)
+# Primitive: NSS resolve an FQDN using getent
 #
 # Input:
 # - fqdn
 #
 # Output facts (always set):
-# - _common_dns_ok  (bool)
-# - _common_dns_ips (list)
-#
-# Notes:
-# - register var must NOT use '_'  -> getent_out
-# - never fails the play (failed_when: false)
-# - safe defaults even when fqdn is empty or getent returns nothing
+# - _nss_ok  (bool)
+# - _nss_ips (list)
 
 - name: primitives | fqdn_getent | init outputs
   ansible.builtin.set_fact:
-    _common_dns_ok: false
-    _common_dns_ips: []
+    _nss_ok: false
+    _nss_ips: []
 
-- name: "primitives | fqdn_getent | Guard: missing fqdn"
-  ansible.builtin.set_fact:
-    _common_dns_ok: false
-    _common_dns_ips: []
-  when: (fqdn | default('') | trim) == ""
-
-# commandline: getent hosts xxx.yyy.zzz
 - name: primitives | fqdn_getent | getent hosts for {{ fqdn }}
   ansible.builtin.getent:
     database: hosts
@@ -35,27 +22,20 @@
   changed_when: false
   when: (fqdn | default('') | trim) != ""
 
-- name: primitives | fqdn_getent | set dns facts for {{ fqdn }}
+- name: primitives | fqdn_getent | set NSS facts for {{ fqdn }}
   ansible.builtin.set_fact:
-    _common_dns_ok: >-
+    _nss_ok: >-
       {{
-        (getent_out.ansible_facts.getent_hosts is defined)
-        and ((getent_out.ansible_facts.getent_hosts | length) > 0)
+        getent_out.ansible_facts.getent_hosts is defined
+        and (getent_out.ansible_facts.getent_hosts | length > 0)
       }}
-    _common_dns_ips: >-
+    _nss_ips: >-
       {{
-        (
-          getent_out.ansible_facts.getent_hosts.values()
-          | map('first')
-          | list
-        )
-        if (
-          (getent_out.ansible_facts.getent_hosts is defined)
-          and ((getent_out.ansible_facts.getent_hosts | length) > 0)
-        )
-        else []
+        getent_out.ansible_facts.getent_hosts.values()
+        | map('first')
+        | list
       }}
   when:
     - (fqdn | default('') | trim) != ""
-    - getent_out is defined
     - getent_out.ansible_facts is defined
+    - getent_out.ansible_facts.getent_hosts is defined

@@ -25,4 +25,4 @@
     host: "{{ tcp_host }}"
     port: "{{ tcp_port }}"
     state: started
-    timeout: "{{ tcp_timeout | default(3) }}"
+    timeout: "{{ tcp_timeout if tcp_timeout is not none else 3 }}"

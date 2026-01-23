@@ -4,9 +4,6 @@ env_infra_profile:
   title: "Registry resolution via NSS (getent) and TCP Probe"
   blocking: true
   spec:
-      targets:
-        - name: quay
-          fqdn: quay.io
-        - name: internal-registry
-          fqdn: registry.ocp.prod.example.com
+    targets: []       # mandatory, default empty
   verifier: profiles/reg_reso_verify_one.yml
+

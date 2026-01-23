@@ -8,8 +8,8 @@
     - role: roles/env_infra
       vars:
         env_infra_profiles:       # profile selector, sequencial execution
-          - dns_reso
-          # - reg_reso
+          # - dns_reso
+          - reg_reso
 
         env_infra_profile_defs:   # list of profiles' user inputs (definitions)
           dns_reso:
@@ -24,16 +24,17 @@
                 - name: google
                   fqdn: "www.google.com"
 
-          # reg_reso:
-          #   blocking: true
-          #   spec:
-          #     port: 443
-          #     timeout: 10 # in sec
-          #     targets:
-          #       - name: quay
-          #         fqdn: quay.io
-          #       - name: internal-registry
-          #         fqdn: registry.ocp.prod.example.com
+          reg_reso:
+            blocking: true
+            spec:
+              port: 443
+              timeout: 10 # in sec
+              targets:
+                - name: quay
+                  fqdn: quay.io
+                - name: internal-registry
+                  # fqdn: registry.ocp.prod.example.com
+                  fqdn: docker.io
 
         # http_reso:
         #   id: http_reso

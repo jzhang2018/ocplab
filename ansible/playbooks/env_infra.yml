@@ -9,7 +9,7 @@
       vars:
         env_infra_profiles:       # profile selector, sequencial execution
           # - dns_reso
-          - reg_reso
+          - reg_reach
 
         env_infra_profile_defs:   # list of profiles' user inputs (definitions)
           dns_reso:
@@ -24,7 +24,7 @@
                 - name: google
                   fqdn: "www.google.com"
 
-          reg_reso:
+          reg_reach:
             blocking: true
             spec:
               port: 443

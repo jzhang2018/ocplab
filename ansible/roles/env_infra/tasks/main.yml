@@ -3,7 +3,7 @@
 # Orchestrator for env_infra
 #
 # Inventory control:
-# - env_infra_profiles: [dns_reso, reg_reso, ...]
+# - env_infra_profiles: [dns_reso, reg_reach, ...]
 # - env_infra_profile_defs: { dns_reso: {...}, ... }   (optional)
 
 - name: env_infra | Initialize env_infra_result

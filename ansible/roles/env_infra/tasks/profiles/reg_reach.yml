@@ -1,0 +1,11 @@
+---
+# roles/env_infra/tasks/profiles/reg_reach.yml
+
+env_infra_profile:
+  id: reg_reach
+  title: "Registry reacheability via NSS (getent) and TCP Probe"
+  blocking: true
+  spec:
+    targets: []       # mandatory, default empty
+  verifier: profiles/reg_reach_verify_one.yml
+

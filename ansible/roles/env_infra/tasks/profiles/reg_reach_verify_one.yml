@@ -1,5 +1,5 @@
 ---
-# Verifier: reg_reso (single target)
+# Verifier: reg_reach (single target)
 #
 # Expected inputs:
 # - _profile (dict)
@@ -11,11 +11,11 @@
 # -------------------------------
 # 1. Read & guard inputs
 # -------------------------------
-- name: reg_reso | Read fqdn
+- name: reg_reach | Read fqdn
   ansible.builtin.set_fact:
     _fqdn: "{{ _target.fqdn | default('') | trim }}"
 
-- name: "reg_reso | Guard: missing fqdn"
+- name: "reg_reach | Guard: missing fqdn"
   ansible.builtin.set_fact:
     _target_result:
       fqdn: "{{ _fqdn }}"
@@ -29,7 +29,7 @@
 # -------------------------------
 # 2. Resolve effective parameters
 # -------------------------------
-- name: reg_reso | Resolve effective port and timeout
+- name: reg_reach | Resolve effective port and timeout
   ansible.builtin.set_fact:
     _reg_port: "{{ _target.port | default(_profile.spec.port | default(443)) }}"
     _reg_timeout: "{{ _target.timeout | default(_profile.spec.timeout | default(3)) }}"
@@ -38,7 +38,7 @@
 # -------------------------------
 # 3. Initialize result
 # -------------------------------
-- name: reg_reso | Initialize target result
+- name: reg_reach | Initialize target result
   ansible.builtin.set_fact:
     _target_result:
       fqdn: "{{ _fqdn }}"
@@ -52,13 +52,13 @@
 # -------------------------------
 # 4. DNS resolution (primitive)
 # -------------------------------
-- name: reg_reso | NSS resolve fqdn
+- name: reg_reach | NSS resolve fqdn
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/fqdn_getent.yml"
   vars:
     fqdn: "{{ _fqdn }}"
   when: _fqdn != ""
 
-- name: reg_reso | Append DNS result
+- name: reg_reach | Append DNS result
   ansible.builtin.set_fact:
     _target_result: >-
       {{
@@ -79,7 +79,7 @@
 # -------------------------------
 # 5. TCP probe (only if DNS OK)
 # -------------------------------
-- name: reg_reso | TCP probe registry endpoint
+- name: reg_reach | TCP probe registry endpoint
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/tcp_probe.yml"
   vars:
     tcp_host: "{{ _fqdn }}"
@@ -89,7 +89,7 @@
     - _fqdn != ""
     - _nss_ok | bool
 
-- name: reg_reso | Append TCP result
+- name: reg_reach | Append TCP result
   ansible.builtin.set_fact:
     _target_result: >-
       {{
@@ -112,7 +112,7 @@
 # -------------------------------
 # 6. Finalize status
 # -------------------------------
-- name: reg_reso | Finalize PASS
+- name: reg_reach | Finalize PASS
   ansible.builtin.set_fact:
     _target_result: >-
       {{
@@ -126,7 +126,7 @@
     - _nss_ok | bool
     - _tcp_ok | default(false) | bool
 
-- name: reg_reso | Finalize FAIL (DNS)
+- name: reg_reach | Finalize FAIL (DNS)
   ansible.builtin.set_fact:
     _target_result: >-
       {{
@@ -139,7 +139,7 @@
     - _fqdn != ""
     - not (_nss_ok | bool)
 
-- name: reg_reso | Finalize FAIL (TCP)
+- name: reg_reach | Finalize FAIL (TCP)
   ansible.builtin.set_fact:
     _target_result: >-
       {{

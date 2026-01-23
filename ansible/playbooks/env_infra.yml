@@ -28,13 +28,13 @@
             blocking: true
             spec:
               port: 443
-              timeout: 10 # in sec
+              timeout: 5 # in sec
               targets:
-                - name: quay
-                  fqdn: quay.io
+                # - name: quay
+                #   fqdn: quay.io
                 - name: internal-registry
-                  # fqdn: registry.ocp.prod.example.com
-                  fqdn: docker.io
+                  fqdn: registry.ocp.prod.example.com
+                  # fqdn: docker.io
 
         # http_reso:
         #   id: http_reso

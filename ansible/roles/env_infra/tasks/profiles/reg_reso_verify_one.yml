@@ -1,10 +1,5 @@
 ---
-# roles/env_infra/tasks/verifiers/reg_reso.yml
-# Verifier: registry resolution
-# Responsibilities:
-# - Resolve DNS using getent
-# - TCP probe to effective port
-# - Collect results and set _target_result
+# Verifier: reg_reso (single target)
 
 # -------------------------------
 # 1. Validate required fields
@@ -13,145 +8,128 @@
   ansible.builtin.assert:
     that:
       - _target.fqdn is defined
-      - _target.fqdn | length > 0
+      - (_target.fqdn | trim) != ""
     fail_msg: "reg_reso: target.fqdn is required"
-
-- name: reg_reso | Assert port is provided in profile spec
-  ansible.builtin.assert:
-    that:
-      - (_spec.get('spec', {}).get('port') is defined)
-    fail_msg: >-
-      reg_reso: port must be defined at spec level.
-      Ensure your env_infra_profile_defs.reg_reso.spec.port is set.
 
 # -------------------------------
 # 2. Resolve effective values
 # -------------------------------
-- name: reg_reso | Resolve effective port
+- name: reg_reso | Resolve effective port and timeout
   ansible.builtin.set_fact:
-    _reg_port: "{{ _target.port | default(_spec.get('spec', {}).get('port')) }}"
-
-- name: reg_reso | Resolve effective timeout
-  ansible.builtin.set_fact:
-    _reg_timeout: "{{ _target.timeout | default(_spec.get('spec', {}).get('timeout', 3)) }}"
+    _reg_port: >-
+      {{
+        _target.port
+          | default(_profile.spec.port | default(443))
+      }}
+    _reg_timeout: >-
+      {{
+        _target.timeout
+          | default(_profile.spec.timeout | default(3))
+      }}
 
 # -------------------------------
-# 3. Initialize check result
+# 3. Initialize result
 # -------------------------------
-- name: reg_reso | Initialize check result
+- name: reg_reso | Initialize target result
   ansible.builtin.set_fact:
     _target_result:
-      status: "PENDING"
       fqdn: "{{ _target.fqdn }}"
       port: "{{ _reg_port }}"
       timeout: "{{ _reg_timeout }}"
-      results: []
+      status: "PENDING"
       message: ""
+      results: []
 
 # -------------------------------
-# 4. DNS resolution (NSS)
+# 4. DNS resolution (primitive)
 # -------------------------------
 - name: reg_reso | NSS resolve fqdn
   ansible.builtin.include_tasks: primitives/fqdn_getent.yml
   vars:
     fqdn: "{{ _target.fqdn }}"
-  when: (_target.fqdn | default('') | trim) != ""
 
-- name: reg_reso | Map primitive outputs for {{ _target.fqdn }}
-  ansible.builtin.set_fact:
-    _dns_ok: "{{ _common_dns_ok | bool }}"
-    _dns_ips: "{{ _common_dns_ips | default([]) }}"
-  when: (_target.fqdn | default('') | trim) != ""
-
-- name: reg_reso | Append NSS result
+- name: reg_reso | Append DNS result
   ansible.builtin.set_fact:
     _target_result: >-
       {{
-        _target_result
-        | combine({
-            'results': _target_result.results + [
-              {
-                'type': 'dns',
-                'method': 'getent',
-                'fqdn': _target.fqdn,
-                'ok': _dns_ok
-              }
-            ]
-          }, recursive=True)
+        _target_result | combine({
+          'results': _target_result.results + [
+            {
+              'type': 'dns',
+              'method': 'getent',
+              'fqdn': _target.fqdn,
+              'ok': _common_dns_ok
+            }
+          ]
+        }, recursive=True)
       }}
 
 # -------------------------------
-# 5. TCP probe (only if DNS resolved)
+# 5. TCP probe (only if DNS OK)
 # -------------------------------
 - name: reg_reso | TCP probe registry endpoint
   ansible.builtin.include_tasks: primitives/tcp_probe.yml
   vars:
     tcp_host: "{{ _target.fqdn }}"
     tcp_port: "{{ _reg_port }}"
-    tcp_timeout: "{{ _reg_timeout | default(omit) }}"
-  register: tcp_out
-  ignore_errors: true
-  when: _dns_ok
+    tcp_timeout: "{{ _reg_timeout }}"
+  when: _common_dns_ok | bool
 
-- name: reg_reso | Append TCP probe result
+# command line example: nc -z 127.0.0.1 8080
+- name: reg_reso | Append TCP result
   ansible.builtin.set_fact:
     _target_result: >-
       {{
-        _target_result
-        | combine({
-            'results': _target_result.results + [
-              {
-                'type': 'tcp',
-                'host': _target.fqdn,
-                'port': _reg_port,
-                'timeout': _reg_timeout,
-                'ok': (_dns_ok and tcp_out is defined and tcp_out is succeeded)
-              }
-            ]
-          }, recursive=True)
+        _target_result | combine({
+          'results': _target_result.results + [
+            {
+              'type': 'tcp',
+              'host': _target.fqdn,
+              'port': _reg_port,
+              'timeout': _reg_timeout,
+              'ok': _tcp_ok | default(false)
+            }
+          ]
+        }, recursive=True)
       }}
-  when: _dns_ok
+  when: _common_dns_ok | bool
 
 # -------------------------------
 # 6. Finalize status
 # -------------------------------
-- name: reg_reso | Finalize status PASS
+- name: reg_reso | Finalize PASS
   ansible.builtin.set_fact:
     _target_result: >-
       {{
-        _target_result
-        | combine({
-            'status': 'PASS',
-            'message': 'NSS resolved and TCP connection succeeded'
-          }, recursive=True)
+        _target_result | combine({
+          'status': 'PASS',
+          'message': 'NSS resolved and TCP connection succeeded'
+        }, recursive=True)
       }}
   when:
-    - _dns_ok
-    - tcp_out is defined
-    - tcp_out is succeeded
+    - _common_dns_ok | bool
+    - _tcp_ok | default(false) | bool
 
-- name: reg_reso | Finalize status FAIL (DNS)
+- name: reg_reso | Finalize FAIL (DNS)
   ansible.builtin.set_fact:
     _target_result: >-
       {{
-        _target_result
-        | combine({
-            'status': 'FAIL',
-            'message': 'NSS resolution failed'
-          }, recursive=True)
+        _target_result | combine({
+          'status': 'FAIL',
+          'message': 'NSS resolution failed'
+        }, recursive=True)
       }}
-  when: not _dns_ok
+  when: not (_common_dns_ok | bool)
 
-- name: reg_reso | Finalize status FAIL (TCP)
+- name: reg_reso | Finalize FAIL (TCP)
   ansible.builtin.set_fact:
     _target_result: >-
       {{
-        _target_result
-        | combine({
-            'status': 'FAIL',
-            'message': 'NSS resolved but TCP connection failed'
-          }, recursive=True)
+        _target_result | combine({
+          'status': 'FAIL',
+          'message': 'NSS resolved but TCP connection failed'
+        }, recursive=True)
       }}
   when:
-    - _dns_ok
-    - (tcp_out is not defined or tcp_out is failed)
+    - _common_dns_ok | bool
+    - not (_tcp_ok | default(false) | bool)

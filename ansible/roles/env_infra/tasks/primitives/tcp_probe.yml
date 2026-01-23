@@ -1,28 +1,47 @@
 ---
 # Primitive: tcp_probe
-# Mechanism only: attempt TCP connect to host:port
-# - Succeeds if connection can be established
-# - Fails if connection cannot be established within timeout
-#
-# Inputs (vars expected):
-#   tcp_host: string (required)
-#   tcp_port: int (required)
-#   tcp_timeout: int seconds (optional)  # overall timeout for wait_for
-#
-# Outputs:
-#   No published results (caller captures success/failure via include_tasks + register)
+# Inputs:
+#   tcp_host
+#   tcp_port
+#   tcp_timeout
+# Output:
+#   _tcp_ok (boolean)
 
-- name: tcp_probe | Assert inputs
+# -------------------------------
+# 1. Validate inputs
+# -------------------------------
+- name: tcp_probe | Assert required inputs
   ansible.builtin.assert:
     that:
       - tcp_host is defined
-      - tcp_host | length > 0
       - tcp_port is defined
-    fail_msg: "tcp_probe: tcp_host and tcp_port are required"
+      - tcp_timeout is defined
+    fail_msg: "tcp_probe: tcp_host, tcp_port, tcp_timeout are required"
 
+# -------------------------------
+# 2. Probe TCP (never fail)
+# -------------------------------
 - name: tcp_probe | Wait for TCP port to be reachable
   ansible.builtin.wait_for:
     host: "{{ tcp_host }}"
     port: "{{ tcp_port }}"
+    timeout: "{{ tcp_timeout }}"
     state: started
-    timeout: "{{ tcp_timeout if tcp_timeout is not none else 3 }}"
+  register: _tcp_probe_result
+  failed_when: false
+  changed_when: false
+
+# -------------------------------
+# 3. Decision
+# -------------------------------
+- name: tcp_probe | determine tcp_ok
+  ansible.builtin.set_fact:
+    _tcp_ok: >-
+      {{
+        (
+          _tcp_probe_result is defined
+          and _tcp_probe_result.elapsed is defined
+          and (_tcp_probe_result.failed_when_result | default(false)) == false
+          and ('Timeout' not in (_tcp_probe_result.msg | default('')))
+        )
+      }}

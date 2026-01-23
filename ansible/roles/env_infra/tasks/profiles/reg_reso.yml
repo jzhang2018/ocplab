@@ -1,4 +1,6 @@
 ---
+# roles/env_infra/tasks/profiles/reg_reso.yml
+
 env_infra_profile:
   id: reg_reso
   title: "Registry resolution via NSS (getent) and TCP Probe"

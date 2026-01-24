@@ -6,5 +6,5 @@ env_infra_profile:
   spec:
     dns_servers: []   # profile-specific spec item
     targets: []       # mandatory, default empty
-  verifier: "profiles/dns_reso_verify_one.yml"
+  verifier: "profiles/verifiers/dns_reso_verify_one.yml"
 

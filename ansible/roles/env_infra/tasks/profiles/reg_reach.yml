@@ -7,5 +7,5 @@ env_infra_profile:
   blocking: true
   spec:
     targets: []       # mandatory, default empty
-  verifier: profiles/reg_reach_verify_one.yml
+  verifier: profiles/verifiers/reg_reach_verify_one.yml
 

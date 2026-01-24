@@ -7,13 +7,28 @@
     file: "{{ role_path }}/tasks/profiles/{{ profile_id }}.yml"
     name: _profile_vars
 
-- name: "engine | Build merged profile {{ profile_id }}"
+# Critical step -- OOD like in Ansible
+- name: "engine | Build merged profile {{ profile_id }} (safe merge)"
   ansible.builtin.set_fact:
     _profile: >-
       {{
         _profile_vars.env_infra_profile
-        | combine((env_infra_profile_defs[profile_id] | default({})), recursive=True)
+        | combine(
+            {
+              'spec': (env_infra_profile_defs[profile_id].spec | default({}))
+            },
+            recursive=True
+          )
       }}
+# Inventory wins over metadata defaults
+# - name: "engine | Build merged (inventory + default) profile {{ profile_id }}"
+#   ansible.builtin.set_fact:
+#     _profile: >-
+#       {{
+#         _profile_vars.env_infra_profile
+#         | combine((env_infra_profile_defs[profile_id] | default({})), 
+#         recursive=True)
+#       }}
 
 - name: "engine | Resolve targets for {{ _profile.id }}"
   ansible.builtin.set_fact:

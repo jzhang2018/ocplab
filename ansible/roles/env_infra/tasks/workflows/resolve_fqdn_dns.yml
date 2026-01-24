@@ -1,5 +1,5 @@
 ---
-# dns_reso verifier for ONE target
+# resolve_fqdn_dns.yml for ONE target
 #
 # Expected inputs:
 # - _profile        (dict)

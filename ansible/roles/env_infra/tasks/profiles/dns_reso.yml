@@ -4,7 +4,7 @@ env_infra_profile:
   title: "DNS resolution via NSS (getent) and dig call"
   blocking: true
   spec:
-    dns_servers: []   # profile-specific spec item
-    targets: []       # mandatory, default empty
-  verifier: "profiles/verifiers/dns_reso_verify_one.yml"
+    dns_servers: []   # list of dns servers
+    targets: []       # list of dns names
+  workflow: "workflows/resolve_fqdn_dns.yml"
 

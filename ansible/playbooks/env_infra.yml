@@ -8,7 +8,7 @@
     - role: roles/env_infra
       vars:
         env_infra_profiles:       # profile selector, sequencial execution
-          - dns_reso
+          # - dns_reso
           - reg_reach
 
         env_infra_profile_defs:   # list of profiles' user inputs (definitions)
@@ -28,7 +28,7 @@
             blocking: true
             spec:
               port: 443
-              timeout: 5 # in sec
+              # timeout: 13 # in sec
               targets:
                 - name: quay
                   fqdn: quay.io

@@ -9,18 +9,18 @@
 # - _overall   (PASS/REVIEW/FAIL)
 
 - name: "engine | Verify target for {{ _profile.id }}"
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/{{ _profile.verifier }}"
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/{{ _profile.workflow }}"
   vars:
     _profile_id: "{{ _profile.id }}"
     _spec: "{{ _profile.spec }}"
   when:
-    - _profile.verifier is defined
-    - (_profile.verifier | trim) != ""
+    - _profile.workflow is defined
+    - (_profile.workflow | trim) != ""
 
-- name: "engine | Guard: missing verifier for {{ _profile.id }}"
+- name: "engine | Guard: missing workflow for {{ _profile.id }}"
   ansible.builtin.fail:
-    msg: "Profile {{ _profile.id }} must define env_infra_profile.verifier"
-  when: _profile.verifier is not defined or (_profile.verifier | trim) == ""
+    msg: "Profile {{ _profile.id }} must define env_infra_profile.workflow"
+  when: _profile.workflow is not defined or (_profile.workflow | trim) == ""
 
 - name: "engine | Append item result for {{ _profile.id }}"
   ansible.builtin.set_fact:

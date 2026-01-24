@@ -1,0 +1,19 @@
+---
+# roles/env_infra/tasks/profiles/http_reach.yml
+
+env_infra_profile:
+  id: http_reach
+  title: "HTTP/HTTPS endpoint reachability via Ansible uri module"
+  blocking: true
+  spec:
+    targets: []            # list of URLs to probe, mandatory
+    method: GET            # optional, default HTTP method
+    timeout: 5             # optional, request timeout in seconds
+    validate_certs: false  # optional, whether to validate TLS certificates
+    ok_statuses:           # optional, acceptable HTTP status codes
+      - 200
+      - 301
+      - 302
+      - 401
+      - 403
+  verifier: profiles/verifiers/http_reach_verify_one.yml

@@ -1,5 +1,5 @@
 ---
-# Verifier: reg_reach (single target)
+# Vworkflow: reach_fqdn_tcp (single target)
 #
 # Expected inputs:
 # - _profile (dict)

@@ -6,6 +6,7 @@ env_infra_profile:
   title: "Registry reacheability via NSS (getent) and TCP Probe"
   blocking: true
   spec:
-    targets: []       # mandatory, default empty
-  verifier: profiles/verifiers/reg_reach_verify_one.yml
-
+    port: 443
+    timeout: 7    # in sec
+    targets: []   # list of regitries
+  workflow: workflows/reach_fqdn_tcp.yml

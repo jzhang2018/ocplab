@@ -1,0 +1,47 @@
+---
+# Primitive: http_probe
+# Purpose: Probe a single HTTP/HTTPS URL
+# Inputs:
+#   http_url          (required)
+#   http_timeout      (optional, default 5)
+#   http_validate_certs (optional, default false)
+#   http_ok_statuses  (optional, default [200,301,302,401,403])
+# Output:
+#   _http_ok          (boolean)
+#   _http_status      (HTTP status code or 0)
+#   _http_msg         (string message)
+
+# -------------------------------
+# 1. Validate inputs
+# -------------------------------
+- name: http_probe | Assert required inputs
+  ansible.builtin.assert:
+    that:
+      - http_url is defined
+      - http_timeout is defined
+    fail_msg: "http_probe: http_url and http_timeout are required"
+
+# -------------------------------
+# 2. Probe HTTP (never fail)
+# -------------------------------
+- name: http_probe | Send HTTP request
+  ansible.builtin.uri:
+    url: "{{ http_url }}"
+    method: GET
+    timeout: "{{ http_timeout }}"
+    validate_certs: "{{ http_validate_certs | default(false) }}"
+    status_code: "{{ http_ok_statuses | default([200,301,302,401,403]) }}"
+    return_content: false
+    follow_redirects: safe
+  register: _http_probe_result
+  failed_when: false
+  changed_when: false
+
+# -------------------------------
+# 3. Decision
+# -------------------------------
+- name: http_probe | Determine HTTP result
+  ansible.builtin.set_fact:
+    _http_ok: "{{ (_http_probe_result.status | default(0)) in (http_ok_statuses | default([200,301,302,401,403])) }}"
+    _http_status: "{{ _http_probe_result.status | default(0) }}"
+    _http_msg: "{{ _http_probe_result.msg | default(_http_probe_result.reason | default('')) }}"

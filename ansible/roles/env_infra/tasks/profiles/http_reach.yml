@@ -16,4 +16,4 @@ env_infra_profile:
       - 302
       - 401
       - 403
-  verifier: profiles/verifiers/http_reach_verify_one.yml
+  workflow: workflows/reach_fqdn_http.yml

@@ -1,0 +1,12 @@
+---
+# roles/env_infra/tasks/profiles/generic_tcp_reach.yml
+
+env_infra_profile:
+  id: generic_tcp_reach
+  title: "Generic reacheability via NSS (getent) and TCP Probe"
+  blocking: true
+  spec:
+    port: 443
+    timeout: 7    # in sec
+    targets: []   # list of regitries
+  workflow: workflows/reach_fqdn_tcp.yml

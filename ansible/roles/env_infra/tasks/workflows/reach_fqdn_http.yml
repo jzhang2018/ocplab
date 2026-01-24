@@ -1,0 +1,129 @@
+---
+# Workflow: reach_fqdn_http
+# Purpose: Verify HTTP/HTTPS reachability via DNS + HTTP probe
+# Inputs:
+#   _profile.spec.*
+#   _target.uri
+#   _target.validate_certs (optional)
+# Output:
+#   _target_result
+
+# -------------------------------
+# 1. Initialize
+# -------------------------------
+- name: http_reach | Read inputs
+  ansible.builtin.set_fact:
+    _target_uri: "{{ _target.uri | default('') | trim }}"
+    _validate_certs: "{{ _target.validate_certs | default(_profile.spec.validate_certs | default(false)) }}"
+
+- name: http_reach | Initialize result
+  ansible.builtin.set_fact:
+    _target_result:
+      uri: "{{ _target_uri }}"
+      status: "SKIP"
+      message: ""
+      results: []
+
+- name: http_reach | Skip if URI missing
+  ansible.builtin.debug:
+    msg: "Skipping HTTP reach check: missing URI"
+  when: _target_uri == ''
+
+# -------------------------------
+# 2. Parse host
+# -------------------------------
+- name: http_reach | Parse hostname
+  ansible.builtin.set_fact:
+    _host: "{{ _target_uri | urlsplit('hostname') }}"
+  when: _target_uri != ''
+
+# -------------------------------
+# 3. DNS resolution
+# -------------------------------
+- name: http_reach | DNS resolve host
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/fqdn_getent.yml"
+  vars:
+    fqdn: "{{ _host }}"
+  when: _target_uri != ''
+
+- name: http_reach | Record DNS result
+  ansible.builtin.set_fact:
+    _target_result:
+      "{{ _target_result | combine({
+        'results': _target_result.results + [{
+          'type': 'dns',
+          'fqdn': _host,
+          'method': 'getent',
+          'ok': _nss_ok,
+          'ips': _nss_ips | default([])
+        }]
+      }, recursive=True) }}"
+  when: _target_uri != ''
+
+# -------------------------------
+# 4. HTTP probe (only if DNS OK)
+# -------------------------------
+- name: http_reach | HTTP probe
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/http_probe.yml"
+  vars:
+    http_url: "{{ _target_uri }}"
+    http_timeout: "{{ _profile.spec.timeout | default(5) }}"
+    http_validate_certs: "{{ _validate_certs }}"
+    http_ok_statuses: "{{ _profile.spec.ok_statuses | default([200,301,302,401,403]) }}"
+  when:
+    - _target_uri != ''
+    - _nss_ok | bool
+
+- name: http_reach | Record HTTP result
+  ansible.builtin.set_fact:
+    _target_result:
+      "{{ _target_result | combine({
+        'results': _target_result.results + [{
+          'type': 'http',
+          'url': _target_uri,
+          'status_code': _http_status | default(0),
+          'ok': _http_ok | default(false),
+          'message': _http_msg | default('')
+        }]
+      }, recursive=True) }}"
+  when:
+    - _target_uri != ''
+    - _nss_ok | bool
+
+# -------------------------------
+# 5. Final decision
+# -------------------------------
+- name: http_reach | Finalize PASS
+  ansible.builtin.set_fact:
+    _target_result:
+      "{{ _target_result | combine({
+        'status': 'PASS',
+        'message': 'DNS resolved and HTTP probe succeeded'
+      }, recursive=True) }}"
+  when:
+    - _target_uri != ''
+    - _nss_ok | bool
+    - _http_ok | default(false) | bool
+
+- name: http_reach | Finalize FAIL (DNS)
+  ansible.builtin.set_fact:
+    _target_result:
+      "{{ _target_result | combine({
+        'status': 'FAIL',
+        'message': 'DNS resolution failed'
+      }, recursive=True) }}"
+  when:
+    - _target_uri != ''
+    - not (_nss_ok | bool)
+
+- name: http_reach | Finalize FAIL (HTTP)
+  ansible.builtin.set_fact:
+    _target_result:
+      "{{ _target_result | combine({
+        'status': 'FAIL',
+        'message': 'DNS resolved but HTTP probe failed'
+      }, recursive=True) }}"
+  when:
+    - _target_uri != ''
+    - _nss_ok | bool
+    - not (_http_ok | default(false) | bool)

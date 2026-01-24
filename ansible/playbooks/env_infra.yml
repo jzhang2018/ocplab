@@ -9,7 +9,9 @@
       vars:
         env_infra_profiles:       # profile selector, sequencial execution
           # - dns_reso
-          - reg_reach
+          # - reg_reach
+          # - generic_tcp_reach
+          - http_reach
 
         env_infra_profile_defs:   # list of profiles' user inputs (definitions)
           dns_reso:
@@ -25,10 +27,7 @@
                   fqdn: "www.google.com"
 
           reg_reach:
-            blocking: true
             spec:
-              port: 443
-              # timeout: 13 # in sec
               targets:
                 - name: quay
                   fqdn: quay.io
@@ -36,24 +35,28 @@
                   # fqdn: registry.ocp.prod.example.com
                   fqdn: docker.io
 
-        # http_reso:
-        #   id: http_reso
-        #   blocking: false
-        #   endpoints:
-        #     - api.charmhub.io
-        #     - api.snapcraft.io
-        #     - get.helm.sh
-        #     - charts.longhorn.io/index.yaml
+          generic_tcp_reach:
+            spec:
+              targets:
+                - name: Snap artifact CDN
+                  fqdn: "*.snapcraftcontent.com"
+                - name: PyPI artifact CDN
+                  fqdn: files.pythonhosted.org
+                - name: Ubuntu OS package repository
+                  fqdn: archive.ubuntu.com
 
-        # http_reso:
-        #   id: http_reso
-        #   blocking: false
-        #   ok_statuses: [200, 301, 302, 401, 403]
-        #   endpoints:
-        #     - host: charts.longhorn.io
-        #       path: /index.yaml
-        #       ok_statuses: [200]
-        #     - host: api.charmhub.io
-        #       path: /v1/health
-        #       ok_statuses: [200, 404, 401]   # example if endpoint behavior varies
+          http_reach:
+            spec:
+              targets:
+                - name: charmhub_api
+                  uri: https://api.charmhub.io/
+                - name: snapcraft_api
+                  uri: https://api.snapcraft.io/
+                - name: helm
+                  uri: https://get.helm.sh/helm-v3.14.4-linux-amd64.tar.gz
+                - name: longhorn_charts
+                  uri: https://charts.longhorn.io/index.yaml
+                  validate_certs: false   # optional, overrides profile default
+
+
 

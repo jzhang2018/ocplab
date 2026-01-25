@@ -1,0 +1,10 @@
+- hosts: localhost
+  gather_facts: no
+  tasks:
+    - name: test UDP
+      community.general.wait_for:
+        host: 127.0.0.1
+        port: 123
+        proto: udp
+        timeout: 1
+

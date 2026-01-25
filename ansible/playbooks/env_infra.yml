@@ -11,7 +11,8 @@
           # - dns_reso
           # - reg_reach
           # - generic_tcp_reach
-          - http_reach
+          # - http_reach
+          - ntp_reach
 
         env_infra_profile_defs:   # list of profiles' user inputs (definitions)
           dns_reso:
@@ -57,6 +58,15 @@
                 - name: longhorn_charts
                   uri: https://charts.longhorn.io/index.yaml
                   validate_certs: false   # optional, overrides profile default
+
+          ntp_reach:
+            spec:
+              port: 323  # chronyd only accept on localhost with port 323, good for testing
+              targets:
+                - name: ocp-provisioner
+                  host: localhost # chronyd only accept on localhost with port 323, good for testing
+                - name: ntp2.example.com
+                  host: ntp2.example.com
 
 
 

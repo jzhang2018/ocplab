@@ -20,15 +20,10 @@
             recursive=True
           )
       }}
-# Inventory wins over metadata defaults
-# - name: "engine | Build merged (inventory + default) profile {{ profile_id }}"
-#   ansible.builtin.set_fact:
-#     _profile: >-
-#       {{
-#         _profile_vars.env_infra_profile
-#         | combine((env_infra_profile_defs[profile_id] | default({})), 
-#         recursive=True)
-#       }}
+
+- name: "++++++++>> debug: loaded profile:"
+  ansible.builtin.debug:
+    var: _profile
 
 - name: "engine | Resolve targets for {{ _profile.id }}"
   ansible.builtin.set_fact:

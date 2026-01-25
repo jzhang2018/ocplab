@@ -1,0 +1,59 @@
+---
+# Primitive: udp_probe
+# Inputs:
+#   udp_host  (IP or FQDN)
+#   udp_port
+#   udp_timeout
+# Output:
+#   _udp_ok (boolean)
+
+# -------------------------------
+# 1. Validate inputs
+# -------------------------------
+- name: udp_probe | Assert required inputs
+  ansible.builtin.assert:
+    that:
+      - udp_host is defined
+      - udp_port is defined
+      - udp_timeout is defined
+    fail_msg: "udp_probe: udp_host, udp_port, udp_timeout are required"
+
+# -------------------------------
+# 2. Probe UDP (never fail)
+# -------------------------------
+# - name: udp_probe | Send UDP packet (NTP request)
+#   community.general.wait_for:
+#     host: "{{ udp_host }}"
+#     port: "{{ udp_port }}"
+#     timeout: "{{ udp_timeout }}"
+#     state: started
+#     proto: udp
+#   register: _udp_probe_result
+#   failed_when: false
+#   changed_when: false
+
+- name: udp_probe | Test NTP UDP port {{ udp_port }}
+  ansible.builtin.command:
+    cmd: nc -vzu {{ udp_host }} {{ udp_port }}
+  register: _udp_probe_result
+  failed_when: false
+  changed_when: false
+
+- name: udp_probe | determine udp_ok
+  ansible.builtin.set_fact:
+    _udp_ok: "{{ _udp_probe_result.rc == 0 }}"
+
+# -------------------------------
+# 3. Decision
+# -------------------------------
+- name: udp_probe | determine udp_ok
+  ansible.builtin.set_fact:
+    _udp_ok: >-
+      {{
+        (
+          _udp_probe_result is defined
+          and _udp_probe_result.elapsed is defined
+          and (_udp_probe_result.failed_when_result | default(false)) == false
+          and ('Timeout' not in (_udp_probe_result.msg | default('')))
+        )
+      }}

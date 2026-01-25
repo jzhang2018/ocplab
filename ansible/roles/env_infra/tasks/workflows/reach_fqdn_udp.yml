@@ -1,0 +1,135 @@
+---
+# Workflow: reach_fqdn_udp
+# Purpose: Verify a single UDP endpoint (e.g., NTP server) via DNS + UDP probe
+# Expected inputs:
+#   _profile: dict (profile spec)
+#   _target: dict (must include host or IP, optional port and timeout)
+# Output:
+#   _target_result: dict
+
+# -------------------------------
+# 1. Read & initialize target
+# -------------------------------
+- name: udp_reach | Read host/IP
+  ansible.builtin.set_fact:
+    _udp_target_host: "{{ _target.host | default('') | trim }}"
+    _udp_target_port: "{{ _target.port | default(_profile.spec.port | default(123)) }}"
+    _udp_target_timeout: "{{ _target.timeout | default(_profile.spec.timeout | default(3)) }}"
+
+- name: udp_reach | Initialize target result
+  ansible.builtin.set_fact:
+    _target_result:
+      host: "{{ _udp_target_host }}"
+      port: "{{ _udp_target_port }}"
+      timeout: "{{ _udp_target_timeout }}"
+      status: "PENDING"
+      message: ""
+      results: []
+
+- name: udp_reach | Skip workflow if host missing
+  ansible.builtin.debug:
+    msg: "Skipping UDP reach check: missing host"
+  when: _udp_target_host == ''
+
+# -------------------------------
+# 2. DNS resolution (primitive, only if host is FQDN)
+# -------------------------------
+- name: udp_reach | NSS resolve host
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/fqdn_getent.yml"
+  vars:
+    fqdn: "{{ _udp_target_host }}"
+  when: _udp_target_host != '' and (_udp_target_host is search('[a-zA-Z]'))
+
+- name: udp_reach | Append DNS result
+  ansible.builtin.set_fact:
+    _target_result: >-
+      {{
+        _target_result | combine({
+          'results': _target_result.results + [
+            {
+              'type': 'dns',
+              'method': 'getent',
+              'fqdn': _udp_target_host,
+              'ok': _nss_ok | default(true),
+              'ips': _nss_ips | default([_udp_target_host])
+            }
+          ]
+        }, recursive=True)
+      }}
+  when: _udp_target_host != '' and (_udp_target_host is search('[a-zA-Z]'))
+
+# -------------------------------
+# 3. UDP probe (primitive, only if DNS OK or IP provided)
+# -------------------------------
+- name: udp_reach | UDP probe
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/udp_probe.yml"
+  vars:
+    udp_host: "{{ _udp_target_host }}"
+    udp_port: "{{ _udp_target_port }}"
+    udp_timeout: "{{ _udp_target_timeout }}"
+  when:
+    - _udp_target_host != ''
+    - (_nss_ok | default(true))
+
+- name: udp_reach | Append UDP result
+  ansible.builtin.set_fact:
+    _target_result: >-
+      {{
+        _target_result | combine({
+          'results': _target_result.results + [
+            {
+              'type': 'udp',
+              'host': _udp_target_host,
+              'port': _udp_target_port,
+              'ok': _udp_ok | default(false)
+            }
+          ]
+        }, recursive=True)
+      }}
+  when:
+    - _udp_target_host != ''
+    - (_nss_ok | default(true))
+
+# -------------------------------
+# 4. Finalize target status
+# -------------------------------
+- name: udp_reach | Finalize PASS
+  ansible.builtin.set_fact:
+    _target_result: >-
+      {{
+        _target_result | combine({
+          'status': 'PASS',
+          'message': 'DNS resolved and UDP probe succeeded'
+        }, recursive=True)
+      }}
+  when:
+    - _udp_target_host != ''
+    - (_nss_ok | default(true))
+    - (_udp_ok | default(false))
+
+- name: udp_reach | Finalize FAIL (DNS)
+  ansible.builtin.set_fact:
+    _target_result: >-
+      {{
+        _target_result | combine({
+          'status': 'FAIL',
+          'message': 'DNS resolution failed'
+        }, recursive=True)
+      }}
+  when:
+    - _udp_target_host != ''
+    - not (_nss_ok | default(true))
+
+- name: udp_reach | Finalize FAIL (UDP)
+  ansible.builtin.set_fact:
+    _target_result: >-
+      {{
+        _target_result | combine({
+          'status': 'FAIL',
+          'message': 'DNS resolved but UDP probe failed'
+        }, recursive=True)
+      }}
+  when:
+    - _udp_target_host != ''
+    - (_nss_ok | default(true))
+    - not (_udp_ok | default(false))

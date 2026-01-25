@@ -6,6 +6,7 @@ provisioner_os_packages:
   - python3-requests
   - python3-lxml
   - ipmitool
+  - chrony
   
 runtime_packages:
   - java-1.8.0-openjdk

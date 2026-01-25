@@ -1,0 +1,12 @@
+---
+# roles/env_infra/tasks/profiles/ntp_reach.yml
+
+env_infra_profile:
+  id: ntp_reach
+  title: "NTP server reachability via UDP probe"
+  blocking: true
+  spec:
+    targets: []        # list of NTP servers to probe, mandatory
+    port: 123          # default NTP port (UDP)
+    timeout: 3         # default timeout in seconds for UDP probe
+  workflow: workflows/reach_fqdn_udp.yml

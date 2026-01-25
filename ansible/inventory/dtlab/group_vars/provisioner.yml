@@ -25,5 +25,3 @@ pip_packages:
   - jsonpatch
   - dnspython
 
-# runtime vars
-java8_home: /usr/lib/jvm/java-1.8.0-openjdk

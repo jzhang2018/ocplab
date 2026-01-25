@@ -1,6 +1,6 @@
 ---
-# Workflow: reach_fqdn_udp
-# Purpose: Verify a single UDP endpoint (e.g., NTP server) via DNS + UDP probe
+# Workflow: reach_udp
+# Purpose: Verify a single UDP endpoint (e.g., NTP server) via DNS or direct IP
 # Expected inputs:
 #   _profile: dict (profile spec)
 #   _target: dict (must include host or IP, optional port and timeout)
@@ -32,7 +32,7 @@
   when: _udp_target_host == ''
 
 # -------------------------------
-# 2. DNS resolution (primitive, only if host is FQDN)
+# 2. DNS resolution (only if host is FQDN)
 # -------------------------------
 - name: udp_reach | NSS resolve host
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/fqdn_getent.yml"
@@ -59,7 +59,7 @@
   when: _udp_target_host != '' and (_udp_target_host is search('[a-zA-Z]'))
 
 # -------------------------------
-# 3. UDP probe (primitive, only if DNS OK or IP provided)
+# 3. UDP probe (always run if host provided)
 # -------------------------------
 - name: udp_reach | UDP probe
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/primitives/udp_probe.yml"
@@ -67,9 +67,7 @@
     udp_host: "{{ _udp_target_host }}"
     udp_port: "{{ _udp_target_port }}"
     udp_timeout: "{{ _udp_target_timeout }}"
-  when:
-    - _udp_target_host != ''
-    - (_nss_ok | default(true))
+  when: _udp_target_host != ''
 
 - name: udp_reach | Append UDP result
   ansible.builtin.set_fact:
@@ -86,9 +84,7 @@
           ]
         }, recursive=True)
       }}
-  when:
-    - _udp_target_host != ''
-    - (_nss_ok | default(true))
+  when: _udp_target_host != ''
 
 # -------------------------------
 # 4. Finalize target status
@@ -99,37 +95,18 @@
       {{
         _target_result | combine({
           'status': 'PASS',
-          'message': 'DNS resolved and UDP probe succeeded'
+          'message': 'UDP packet sent (DNS OK if FQDN)'
         }, recursive=True)
       }}
-  when:
-    - _udp_target_host != ''
-    - (_nss_ok | default(true))
-    - (_udp_ok | default(false))
+  when: _udp_target_host != '' and (_udp_ok | default(false))
 
-- name: udp_reach | Finalize FAIL (DNS)
+- name: udp_reach | Finalize FAIL
   ansible.builtin.set_fact:
     _target_result: >-
       {{
         _target_result | combine({
           'status': 'FAIL',
-          'message': 'DNS resolution failed'
+          'message': 'UDP packet could not be sent'
         }, recursive=True)
       }}
-  when:
-    - _udp_target_host != ''
-    - not (_nss_ok | default(true))
-
-- name: udp_reach | Finalize FAIL (UDP)
-  ansible.builtin.set_fact:
-    _target_result: >-
-      {{
-        _target_result | combine({
-          'status': 'FAIL',
-          'message': 'DNS resolved but UDP probe failed'
-        }, recursive=True)
-      }}
-  when:
-    - _udp_target_host != ''
-    - (_nss_ok | default(true))
-    - not (_udp_ok | default(false))
+  when: _udp_target_host != '' and not (_udp_ok | default(false))

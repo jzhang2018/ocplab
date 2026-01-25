@@ -59,14 +59,18 @@
                   uri: https://charts.longhorn.io/index.yaml
                   validate_certs: false   # optional, overrides profile default
 
+          # best effort reacheability testing as UDP is connectionless
           ntp_reach:
             spec:
-              port: 323  # chronyd only accept on localhost with port 323, good for testing
+              port: 123
               targets:
-                - name: ocp-provisioner
-                  host: localhost # chronyd only accept on localhost with port 323, good for testing
-                - name: ntp2.example.com
-                  host: ntp2.example.com
+                - name: Google NTP Server
+                  host: time.google.com
+                - name: Microsoft NTP Server
+                  host: time.windows.com
+                - name: Apple NTP Server
+                  host: time.apple.com
+     
 
 
 

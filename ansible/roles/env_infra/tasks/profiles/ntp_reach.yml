@@ -8,5 +8,5 @@ env_infra_profile:
   spec:
     targets: []        # list of NTP servers to probe, mandatory
     port: 123          # default NTP port (UDP)
-    timeout: 3         # default timeout in seconds for UDP probe
+    timeout: 10        # default timeout in seconds for UDP probe
   workflow: workflows/reach_fqdn_udp.yml

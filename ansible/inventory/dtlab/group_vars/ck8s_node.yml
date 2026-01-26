@@ -1,0 +1,9 @@
+---
+
+ansible_user: ck8sadm  # connection user
+target_user: ck8sadm   # user to bootstrap SSH keys for
+controller_key_type: ed25519  # preferred or rsa
+controller_key_size: 4096           # used only when type == rsa
+controller_key_dir: "{{ lookup('env','HOME') }}/.ssh"
+controller_prikey_path: "{{ controller_key_dir }}/id_{{ controller_key_type }}"
+controller_pubkey_path: "{{ controller_prikey_path }}.pub"

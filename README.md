@@ -25,3 +25,9 @@ alias py312='source ~/venvs/py312/bin/activate'
 # $ANSIBLE_COLLECTIONS_PATHS should match the -p path that passed to ansible-galaxy collection install.
 ((py312) ) [iacadm@ocp-provisioner ansible]$ echo $ANSIBLE_COLLECTIONS_PATHS
 /home/iacadm/venvs/py312/lib64/python3.12/site-packages/ansible_collections
+
+# Setup Ansible Controller
+ansible-playbook -i inventory/dtlab/hosts.yml playbooks/ansible_controller.yml
+
+# Bootstrap Passwordless SSH (first time)
+ansible-playbook -i inventory/dtlab/hosts.yml playbooks/bootstrap_ssh.yml --ask-pass

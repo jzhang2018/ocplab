@@ -1,0 +1,16 @@
+---
+# playbooks/bootstrap_ssh.yml
+
+# Play 1: Controller-side work
+- name: Prepare fingerprints and controller's keypair
+  hosts: controller
+  gather_facts: false
+  roles:
+    - roles/bootstrap_ssh
+
+# Play 2: Targets-side work
+- name: Install passwordless SSH on target nodes
+  hosts: ck8s_node
+  gather_facts: true
+  roles:
+    - roles/bootstrap_ssh

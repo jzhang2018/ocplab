@@ -1,0 +1,18 @@
+---
+# Create SSH keypair on Controller
+
+- name: Ensure ~/.ssh exists on controller
+  ansible.builtin.file:
+    path: "{{ controller_key_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Ensure controller SSH keypair exists
+  ansible.builtin.openssh_keypair:
+    path: "{{ controller_prikey_path }}"
+    type: "{{ controller_key_type }}"
+    size: "{{ controller_key_size if controller_key_type == 'rsa' else omit }}"
+    state: present
+    mode: '0600'
+  run_once: true
+

@@ -1,0 +1,16 @@
+---
+# tasks file for bootstrap_ssh
+
+- name: Load ssh fingerprints from remote hosts to controller
+  ansible.builtin.import_tasks: load_ssh_fingerprints.yml
+  when: ansible_connection == 'local'
+
+- name: Create Controller user's SSH keypair
+  ansible.builtin.import_tasks: create_sshkeypair.yml
+  when: ansible_connection == 'local'
+
+- name: Bootstrap Passwordless ssh to remote hosts
+  ansible.builtin.import_tasks: install_passwordless_ssh.yml
+  when: ansible_connection != 'local'
+
+ 

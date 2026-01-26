@@ -1,0 +1,4 @@
+---
+# defaults file for bootstrap_ssh
+
+ssh_known_hosts_targets: []

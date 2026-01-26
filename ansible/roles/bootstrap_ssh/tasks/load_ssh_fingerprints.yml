@@ -1,0 +1,18 @@
+---
+# Load remote hosts' keys to controller user's ~/.ssh/known_hosts file
+# - remote host key is created by openssh-server and stored under /etc/ssh/
+
+- name: Ensure ~/.ssh exists
+  ansible.builtin.file:
+    path: "{{ lookup('env','HOME') }}/.ssh"
+    state: directory
+    mode: '0700'
+
+- name: Add SSH fingerprints to known_hosts
+  ansible.builtin.known_hosts:
+    path: "{{ lookup('env','HOME') }}/.ssh/known_hosts"
+    name: "{{ hostvars[item].ansible_host | default(item) }}"
+    key: "{{ lookup('pipe', 'ssh-keyscan -H -t ed25519,ecdsa,rsa ' ~ (hostvars[item].ansible_host | default(item))) }}"
+  loop: "{{ ssh_known_hosts_targets }}"
+
+

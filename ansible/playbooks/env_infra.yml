@@ -1,17 +1,17 @@
 ---
 
 - name: Environment Infrastructure Pre-requisites Verification
-  hosts: provisioner
-  # hosts: ck8s_node
+  # hosts: provisioner
+  hosts: ck8s_node
   gather_facts: true
   roles:
     - role: roles/env_infra
       vars:
         env_infra_profiles:       # profile selector, sequencial execution
-          # - dns_reso
-          # - reg_reach
-          # - generic_tcp_reach
-          # - http_reach
+          - dns_reso
+          - reg_reach
+          - generic_tcp_reach
+          - http_reach
           - ntp_reach
 
         env_infra_profile_defs:   # list of profiles' user inputs (definitions)

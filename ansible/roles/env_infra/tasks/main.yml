@@ -51,3 +51,15 @@
 - name: env_infra | Show summary
   ansible.builtin.debug:
     var: env_infra_result
+
+- name: env_infra | Show raw result (debug)
+  ansible.builtin.debug:
+    var: env_infra_result
+  when: env_infra_debug | default(false)
+
+- name: env_infra | Build report model
+  ansible.builtin.include_tasks: report/build.yml
+
+- name: env_infra | Render table report
+  ansible.builtin.include_tasks: report/table.yml
+

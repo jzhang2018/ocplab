@@ -1,0 +1,33 @@
+# roles/env_infra/tasks/report/table.yml
+# Render environment infrastructure report table
+
+- name: report | Print table header
+  ansible.builtin.debug:
+    msg: |
+      ================================================================================
+      ENVIRONMENT INFRASTRUCTURE READINESS REPORT
+      ================================================================================
+      Category                               | Target                      | Status
+      ---------------------------------------+-----------------------------+--------
+
+- name: report | Preprocess targets as list
+  ansible.builtin.set_fact:
+    env_infra_report_rows_fixed: >-
+      {{
+        env_infra_report.rows | map('combine', 
+          {'targets': (item.targets if item.targets is iterable and item.targets is not string else [item.targets])}
+        ) | list
+      }}
+
+- name: report | Print table rows
+  ansible.builtin.debug:
+    msg: "{{ item.0.category | ljust(38) }} | {{ item.1 | ljust(27) }} | {{ item.0.status }}"
+  loop: "{{ env_infra_report_rows_fixed | subelements('targets', skip_missing=True) }}"
+  loop_control:
+    label: "{{ item.0.category }} -> {{ item.1 }}"
+
+- name: report | Print overall assessment
+  ansible.builtin.debug:
+    msg: |
+      ---------------------------------------+-----------------------------+--------
+      OVERALL STATUS: {{ env_infra_report.overall_status }}

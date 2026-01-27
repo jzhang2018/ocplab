@@ -1,5 +1,6 @@
 ---
 # Build normalized report model for rendering
+# roles/env_infra/tasks/report/build.yml
 
 # -------------------------------
 # 1. Initialize report container

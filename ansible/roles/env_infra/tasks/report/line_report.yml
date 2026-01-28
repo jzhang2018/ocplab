@@ -1,11 +1,18 @@
 ---
-- name: Render line view report
-  ansible.builtin.debug:
-    msg: >-
-      {{ inventory_hostname }} |
-      {{ check.key }} |
-      {{ result.id }} |
-      {{ result.status }}
-  loop: "{{ check.value.details['items'] | default([]) }}"
-  loop_control:
-    loop_var: result
+
+- name: Ensure tmp dir exists under playbook's dir
+  delegate_to: localhost
+  file:
+    path: "{{ playbook_dir }}/tmp"
+    state: directory
+    mode: '0755'
+
+- name: Render report to file on controller (per host)
+  delegate_to: localhost
+  template:
+    src: line_report.j2
+    dest: "{{ playbook_dir }}/tmp/env_infra_report_{{ inventory_hostname }}.txt"
+    mode: '0644'
+  vars:
+    # Pull the per-host data into the template’s scope
+    data_for_host: "{{ hostvars[inventory_hostname].env_infra_result | default({}) }}"

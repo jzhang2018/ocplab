@@ -1,0 +1,10 @@
+---
+env_infra_profile:
+  id: dns_reso
+  title: "DNS resolution via NSS (getent) and dig call"
+  blocking: true
+  spec:
+    dns_servers: []   # list of dns servers
+    targets: []       # list of dns names
+  workflow: "workflows/resolve_fqdn_dns.yml"
+

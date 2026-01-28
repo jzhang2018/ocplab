@@ -52,15 +52,18 @@
   ansible.builtin.debug:
     var: env_infra_result
 
-- name: env_infra | Show raw result (debug)
-  ansible.builtin.debug:
-    var: env_infra_result
-  when: env_infra_debug | default(false)
+- name: env_infra | Generate line-viww report
+  ansible.builtin.include_tasks: "report/line_report.yml"
 
-- name: env_infra | Render line view report
-  ansible.builtin.include_tasks: report/line_report.yml
-  loop: "{{ env_infra_result.checks | dict2items }}"
-  loop_control:
-    loop_var: check
+
+# - name: Render report to file on controller (per host)
+#   delegate_to: localhost
+#   template:
+#     src: line_report.j2
+#     dest: "{{ playbook_dir }}/tmp/env_infra_report_{{ inventory_hostname }}.txt"
+#     mode: '0644'
+#   vars:
+#     # Pull the per-host data into the template’s scope
+#     data_for_host: "{{ hostvars[inventory_hostname].env_infra_result | default({}) }}"
 
 

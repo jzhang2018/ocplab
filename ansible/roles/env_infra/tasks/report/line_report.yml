@@ -1,5 +1,7 @@
 ---
+# tasks/line_report.yml
 
+# Save report in tmp under playbook dir
 - name: Ensure tmp dir exists under playbook's dir
   delegate_to: localhost
   file:
@@ -7,12 +9,21 @@
     state: directory
     mode: '0755'
 
-- name: Render report to file on controller (per host)
+# Timestamp postfix: i.e. 20260128_163605
+- name: Compute timestamp for report filename on controller
+  delegate_to: localhost
+  set_fact:
+    report_ts: "{{ lookup('pipe', 'date +%Y%m%d_%H%M%S') }}"
+
+# Render a single combined file. Use run_once so only one controller write occurs,
+# but still have access to all hosts' hostvars via ansible_play_hosts_all
+- name: Render combined env infra report (controller, single file with timestamp)
+  run_once: true
   delegate_to: localhost
   template:
-    src: line_report.j2
-    dest: "{{ playbook_dir }}/tmp/env_infra_report_{{ inventory_hostname }}.txt"
+    src: combined_report.j2
+    dest: "{{ playbook_dir }}/tmp/env_infra_report_{{ report_ts }}.txt"
     mode: '0644'
   vars:
-    # Pull the per-host data into the template’s scope
-    data_for_host: "{{ hostvars[inventory_hostname].env_infra_result | default({}) }}"
+    # Provide the host list explicitly to the template
+    host_list: "{{ ansible_play_hosts_all }}"

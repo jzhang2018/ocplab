@@ -56,14 +56,4 @@
   ansible.builtin.include_tasks: "report/line_report.yml"
 
 
-# - name: Render report to file on controller (per host)
-#   delegate_to: localhost
-#   template:
-#     src: line_report.j2
-#     dest: "{{ playbook_dir }}/tmp/env_infra_report_{{ inventory_hostname }}.txt"
-#     mode: '0644'
-#   vars:
-#     # Pull the per-host data into the template’s scope
-#     data_for_host: "{{ hostvars[inventory_hostname].env_infra_result | default({}) }}"
-
 

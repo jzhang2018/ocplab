@@ -1,0 +1,15 @@
+{# templates/combined_report.j2 #}
+HOST | PROFILE | ID | STATUS{{ '\n' }}
+{%- for h in host_list -%}
+{%-   set host_id = hostvars[h].ansible_host | default(h) -%}
+{%-   set root = hostvars[h].env_infra_result | default({}) -%}
+{%-   set checks = root.get('checks', {}) -%}
+{%-   if checks is mapping -%}
+{%-     for key, val in checks | dictsort -%}
+{%-       set items = val.get('details', {}).get('items', []) -%}
+{%-       for it in items -%}
+{{ host_id }} | {{ key }} | {{ it.get('id','') }} | {{ it.get('status','') }}{{ '\n' }}
+{%-       endfor -%}
+{%-     endfor -%}
+{%-   endif -%}
+{%- endfor -%}

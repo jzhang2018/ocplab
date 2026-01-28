@@ -2,3 +2,4 @@
 .git
 .vscode/
 *.log
+ansible/playbooks/tmp/*

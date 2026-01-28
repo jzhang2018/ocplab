@@ -57,9 +57,10 @@
     var: env_infra_result
   when: env_infra_debug | default(false)
 
-- name: env_infra | Build report model
-  ansible.builtin.include_tasks: report/build.yml
+# - name: env_infra | Render line view report
+#   ansible.builtin.include_tasks: report/line_report.yml
+#   loop: "{{ env_infra_result.checks | dict2items }}"
+#   loop_control:
+#     loop_var: check
 
-- name: env_infra | Render table report
-  ansible.builtin.include_tasks: report/table.yml
 

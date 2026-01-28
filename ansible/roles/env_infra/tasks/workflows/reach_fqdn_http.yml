@@ -19,7 +19,7 @@
 - name: http_reach | Initialize result
   ansible.builtin.set_fact:
     _target_result:
-      uri: "{{ _target_uri }}"
+      id: "{{ _target_uri }}"
       status: "SKIP"
       message: ""
       results: []
@@ -52,7 +52,7 @@
       "{{ _target_result | combine({
         'results': _target_result.results + [{
           'type': 'dns',
-          'fqdn': _host,
+          'id': _host,
           'method': 'getent',
           'ok': _nss_ok,
           'ips': _nss_ips | default([])

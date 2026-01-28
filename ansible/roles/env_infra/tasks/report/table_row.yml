@@ -1,7 +1,0 @@
-# roles/env_infra/tasks/report/table_row.yml
-- name: report | Print each target of a row
-  ansible.builtin.debug:
-    msg: "{{ row.id }}: {{ target | trim }} --> {{ row.status }}"
-  loop: "{{ row.targets.split(',') }}"
-  loop_control:
-    loop_var: target

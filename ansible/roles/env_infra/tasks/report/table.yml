@@ -1,6 +1,0 @@
-# roles/env_infra/tasks/report/table.yml
-- name: report | Render pre-check report per target (host clean view)
-  include_tasks: table_row.yml
-  loop: "{{ env_infra_report.rows }}"
-  loop_control:
-    loop_var: row

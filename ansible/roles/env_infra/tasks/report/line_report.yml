@@ -1,0 +1,15 @@
+---
+# Included with:
+# loop: "{{ env_infra_result.checks | dict2items }}"
+# loop_var: check
+
+- name: Render line view report
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} |
+      {{ check.key }} |
+      {{ result.id }} |
+      {{ result.status }}
+  loop: "{{ check.value.details.items | default([]) }}"
+  loop_control:
+    loop_var: result

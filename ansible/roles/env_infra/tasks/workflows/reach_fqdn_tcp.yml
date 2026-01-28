@@ -18,7 +18,7 @@
 - name: "reg_reach | Guard: missing fqdn"
   ansible.builtin.set_fact:
     _target_result:
-      fqdn: "{{ _fqdn }}"
+      id: "{{ _fqdn }}"
       status: "FAIL"
       port: ""
       timeout: ""
@@ -41,7 +41,7 @@
 - name: reg_reach | Initialize target result
   ansible.builtin.set_fact:
     _target_result:
-      fqdn: "{{ _fqdn }}"
+      id: "{{ _fqdn }}"
       port: "{{ _reg_port }}"
       timeout: "{{ _reg_timeout }}"
       status: "PENDING"
@@ -67,7 +67,7 @@
             {
               'type': 'dns',
               'method': 'getent',
-              'fqdn': _fqdn,
+              'id': _fqdn,
               'ok': _nss_ok,
               'ips': _nss_ips
             }

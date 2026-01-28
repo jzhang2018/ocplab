@@ -16,7 +16,7 @@
 - name: "{{ _profile_id | default(_profile.id | default('check')) }} | Guard: missing fqdn"
   ansible.builtin.set_fact:
     _target_result:
-      fqdn: "{{ _fqdn }}"
+      id: "{{ _fqdn }}"
       status: "FAIL"
       nss_ok: false
       nss_ips: []
@@ -86,7 +86,7 @@
 - name: "{{ _profile_id | default(_profile.id | default('check')) }} | Build target result for {{ _fqdn }}"
   ansible.builtin.set_fact:
     _target_result:
-      fqdn: "{{ _fqdn }}"
+      id: "{{ _fqdn }}"
       status: "{{ _target_status }}"
       nss_ok: "{{ _nss_ok }}"
       nss_ips: "{{ _nss_ips }}"

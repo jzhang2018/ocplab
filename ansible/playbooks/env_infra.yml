@@ -33,8 +33,8 @@
                 - name: quay
                   fqdn: quay.io
                 - name: internal-registry
-                  # fqdn: registry.ocp.prod.example.com
-                  fqdn: docker.io
+                  fqdn: registry.ocp.prod.example.com
+                  # fqdn: docker.io
 
           generic_tcp_reach:
             spec:
@@ -43,8 +43,8 @@
                   fqdn: "*.snapcraftcontent.com"
                 - name: PyPI artifact CDN
                   fqdn: files.pythonhosted.org
-                - name: Ubuntu OS package repository
-                  fqdn: archive.ubuntu.com
+                # - name: Ubuntu OS package repository
+                #   fqdn: archive.ubuntu.com
 
           http_reach:
             spec:
@@ -52,12 +52,12 @@
                 - name: charmhub_api
                   uri: https://api.charmhub.io/
                 - name: snapcraft_api
-                  uri: https://api.snapcraft.io/
-                - name: helm
-                  uri: https://get.helm.sh/helm-v3.14.4-linux-amd64.tar.gz
-                - name: longhorn_charts
-                  uri: https://charts.longhorn.io/index.yaml
-                  validate_certs: false   # optional, overrides profile default
+                  uri: https://api.snapcraft.io/dfdfdf
+                # - name: helm
+                #   uri: https://get.helm.sh/helm-v3.14.4-linux-amd64.tar.gz
+                # - name: longhorn_charts
+                #   uri: https://charts.longhorn.io/index.yaml
+                #   validate_certs: false   # optional, overrides profile default
 
           # best effort reacheability testing as UDP is connectionless
           ntp_reach:
@@ -68,8 +68,8 @@
                   host: time.google.com
                 - name: Microsoft NTP Server
                   host: time.windows.com
-                - name: Apple NTP Server
-                  host: time.apple.com
+                # - name: Apple NTP Server
+                #   host: time.apple.com
      
 
 

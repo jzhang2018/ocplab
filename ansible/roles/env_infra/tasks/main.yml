@@ -14,19 +14,43 @@
         | combine({'checks': {}, 'blockers': [], 'overall': 'UNKNOWN'}, recursive=True)
       }}
 
-# Default profiles if none provided
-- name: env_infra | Default profiles if none provided
+# Normalize profile selector (no default execution)
+- name: env_infra | Normalize profile selector
   ansible.builtin.set_fact:
-    _env_infra_profiles: "{{ env_infra_profiles | default(['dns_reso']) }}"
+    _env_infra_profiles: "{{ env_infra_profiles | default([], true) }}"
 
+# Guard: no profiles provided
+- name: env_infra | Guard - no profiles selected
+  ansible.builtin.debug:
+    msg: >
+      env_infra: no profiles selected.
+      Please set env_infra_profiles in inventory or playbook.
+  when: _env_infra_profiles | length == 0
+
+- name: env_infra | Mark NOT_READY due to missing profiles
+  ansible.builtin.set_fact:
+    env_infra_result: >-
+      {{
+        env_infra_result
+        | combine({
+            'overall': 'NOT_READY',
+            'blockers': env_infra_result.blockers
+              + ['No env_infra_profiles provided']
+          }, recursive=True)
+      }}
+  when: _env_infra_profiles | length == 0
+
+# Run profiles only when provided
 - name: env_infra | Run provided profiles
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/engine/driver.yml"
   loop: "{{ _env_infra_profiles }}"
   loop_control:
     loop_var: profile_id
     label: "{{ profile_id }}"
+  when: _env_infra_profiles | length > 0
 
-- name: env_infra | Set overall readiness (NOT_READY > REVIEW > READY)
+# Set overall readiness (NOT_READY > REVIEW > READY)
+- name: env_infra | Set overall readiness
   ansible.builtin.set_fact:
     env_infra_result: >-
       {{
@@ -52,8 +76,5 @@
   ansible.builtin.debug:
     var: env_infra_result
 
-- name: env_infra | Generate line-viww report
+- name: env_infra | Generate line-view report
   ansible.builtin.include_tasks: "report/line_report.yml"
-
-
-

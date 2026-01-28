@@ -21,10 +21,6 @@
           )
       }}
 
-- name: "++++++++>> debug: loaded profile:"
-  ansible.builtin.debug:
-    var: _profile
-
 - name: "engine | Resolve targets for {{ _profile.id }}"
   ansible.builtin.set_fact:
     _targets: "{{ _profile.spec.targets | default([]) }}"
